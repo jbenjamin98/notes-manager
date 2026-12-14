@@ -1,8 +1,12 @@
 import { Component, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import type { TaskItem } from '@shared/contract'
+import TaskDetail, { type TaskPatch } from '../components/TaskDetail'
+import TasksWorld from './TasksWorld'
 import WorldView from './WorldView'
 import type { WorldActions, WorldItem } from './types'
 
 const DAY = 86_400_000
+const SCENE_KEY = 'nm.world.scene'
 
 /** Can this computer draw WebGL at all? (Some remote desktops and old drivers cannot.) */
 function webglAvailable(): boolean {
@@ -56,12 +60,27 @@ class WorldBoundary extends Component<
 /** Loads what the world shows (review items and what was filed on its own) and wires the actions. */
 export default function WorldPage({
   onFlash,
-  onList
+  onList,
+  tasks,
+  onUpdateTask,
+  onOpenNote
 }: {
   onFlash: (m: string, undo?: () => void) => void
   onList?: () => void
+  tasks: TaskItem[]
+  onUpdateTask: (id: string, patch: TaskPatch) => void
+  onOpenNote: (path: string) => void
 }): React.JSX.Element {
   const [gl] = useState(webglAvailable)
+  const [scene, setSceneState] = useState<'insights' | 'tasks'>(() =>
+    localStorage.getItem(SCENE_KEY) === 'tasks' ? 'tasks' : 'insights'
+  )
+  const setScene = (s: 'insights' | 'tasks'): void => {
+    setSceneState(s)
+    localStorage.setItem(SCENE_KEY, s)
+  }
+  const [openTask, setOpenTask] = useState<string | null>(null)
+  const detail = tasks.find((t) => t.id === openTask) ?? null
   const [items, setItems] = useState<WorldItem[]>([])
   const load = useCallback(() => {
     void Promise.all([window.api.invoke('inbox:list'), window.api.invoke('inbox:filed')]).then(
@@ -133,8 +152,49 @@ export default function WorldPage({
 
   if (!gl) return <Unavailable onList={onList} />
   return (
-    <WorldBoundary onList={onList}>
-      <WorldView items={items} actions={actions} />
-    </WorldBoundary>
+    <div className="relative h-full" data-testid="world-page">
+      <WorldBoundary key={scene} onList={onList}>
+        {scene === 'insights' ? (
+          <WorldView items={items} actions={actions} />
+        ) : (
+          <TasksWorld
+            tasks={tasks}
+            onOpen={setOpenTask}
+            onMove={(id, stage) => onUpdateTask(id, { stage })}
+          />
+        )}
+      </WorldBoundary>
+      <div
+        role="group"
+        aria-label="3D scene"
+        className="absolute inset-x-0 top-3 mx-auto flex w-fit gap-0.5 rounded-full border border-white/25 bg-black/50 p-0.5 text-xs font-semibold text-white/80 backdrop-blur"
+      >
+        {(
+          [
+            ['insights', 'Insights'],
+            ['tasks', 'Tasks']
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            aria-pressed={scene === id}
+            data-testid={`world-scene-${id}`}
+            onClick={() => setScene(id)}
+            className={`rounded-full px-3 py-1 ${scene === id ? 'bg-sky-500/70 text-white' : 'hover:text-white'}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {detail && (
+        <TaskDetail
+          task={detail}
+          onClose={() => setOpenTask(null)}
+          onUpdate={onUpdateTask}
+          onOpenNote={onOpenNote}
+          onFlash={onFlash}
+        />
+      )}
+    </div>
   )
 }

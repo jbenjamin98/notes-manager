@@ -4,7 +4,8 @@ import ActionCenter from './ActionCenter'
 import ChatView from './ChatView'
 import EmailView from './EmailView'
 import FactsPage from './FactsPage'
-import type { GmailOverview, GmailStatus } from '@shared/contract'
+import type { GmailOverview, GmailStatus, TaskItem } from '@shared/contract'
+import type { TaskPatch } from './TaskDetail'
 
 // The 3D world (three.js) is a separate chunk: nothing of it loads until you switch to it.
 const WorldPage = lazy(() => import('../world/WorldPage'))
@@ -39,7 +40,10 @@ export default function ActionsPage({
   mail,
   gmail,
   onConnect,
-  onSync
+  onSync,
+  tasks,
+  onUpdateTask,
+  onOpenNote
 }: {
   onFlash: (m: string, undo?: () => void) => void
   onSettings: () => void
@@ -47,6 +51,9 @@ export default function ActionsPage({
   gmail: GmailStatus
   onConnect: () => void
   onSync: () => void
+  tasks: TaskItem[]
+  onUpdateTask: (id: string, patch: TaskPatch) => void
+  onOpenNote: (path: string) => void
 }): React.JSX.Element {
   const [section, setSection] = useNavState<ActionsSection>('actions.section', 'act')
   const [view, setViewState] = useState<'list' | '3d'>(() =>
@@ -110,7 +117,13 @@ export default function ActionsPage({
           <Suspense
             fallback={<p className="px-2 py-6 text-center text-sm text-muted">Loading 3D…</p>}
           >
-            <WorldPage onFlash={onFlash} onList={() => setView('list')} />
+            <WorldPage
+              onFlash={onFlash}
+              onList={() => setView('list')}
+              tasks={tasks}
+              onUpdateTask={onUpdateTask}
+              onOpenNote={onOpenNote}
+            />
           </Suspense>
         ) : section === 'act' ? (
           <ActionCenter onFlash={onFlash} onSettings={onSettings} />

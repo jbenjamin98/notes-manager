@@ -1023,6 +1023,9 @@ function App(): React.JSX.Element {
               gmail={gmail}
               onConnect={connect}
               onSync={sync}
+              tasks={tasks}
+              onUpdateTask={(id, patch) => void updateTask(id, patch)}
+              onOpenNote={open}
             />
           ) : view === 'tasks' ? (
             <TasksDashboard

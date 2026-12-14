@@ -1484,6 +1484,22 @@ try {
   )
   await sleep(2500)
   await main.shot('07c-world.png')
+  // The scene picker switches to the glass task board.
+  await main.ev(`document.querySelector('[data-testid=world-scene-tasks]')?.click()`)
+  for (
+    let i = 0;
+    i < 40 && !(await main.ev(`!!document.querySelector('[data-testid=tasks-world] canvas')`));
+    i++
+  )
+    await sleep(250)
+  check(
+    'the Tasks scene draws the 3D board',
+    await main.ev(`!!document.querySelector('[data-testid=tasks-world] canvas')`)
+  )
+  await sleep(1500)
+  await main.shot('07d-task-board.png')
+  await main.ev(`document.querySelector('[data-testid=world-scene-insights]')?.click()`)
+  await sleep(500)
   await main.ev(`document.querySelector('[data-testid=ac-view-list]')?.click()`)
   await sleep(500)
   check(
