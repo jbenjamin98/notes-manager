@@ -28,5 +28,14 @@ export default defineConfig(
       ...eslintPluginReactRefresh.configs.vite.rules
     }
   },
+  {
+    // react-three-fiber: its elements (mesh, group, ...) and per-frame mutation are not DOM React.
+    files: ['src/renderer/src/world/**/*.{ts,tsx}'],
+    rules: {
+      'react/no-unknown-property': 'off',
+      'react-hooks/immutability': 'off',
+      'react-hooks/refs': 'off'
+    }
+  },
   eslintConfigPrettier
 )

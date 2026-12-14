@@ -295,10 +295,24 @@ const exe = join(
 )
 // Running as root (containers, CI) needs --no-sandbox.
 const sandbox = process.getuid?.() === 0 ? ['--no-sandbox'] : []
-const child = spawn(exe, [REPO, ...sandbox, `--remote-debugging-port=${PORT}`, `--user-data-dir=${userData}`], {
-  env,
-  stdio: 'ignore'
-})
+const child = spawn(
+  exe,
+  [
+    REPO,
+    ...sandbox,
+    // No GPU here: draw WebGL (the 3D view) in software.
+    '--use-gl=angle',
+    '--use-angle=swiftshader',
+    '--enable-unsafe-swiftshader',
+    '--ignore-gpu-blocklist',
+    `--remote-debugging-port=${PORT}`,
+    `--user-data-dir=${userData}`
+  ],
+  {
+    env,
+    stdio: 'ignore'
+  }
+)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 async function connect(match) {
@@ -660,14 +674,18 @@ try {
   check(
     'the status tag in the note moves the task',
     JSON.stringify(moved) === '[["doing","open"]]' &&
-      (await main.ev(`document.querySelector('li[data-type=taskItem] select.nm-task-status').value`)) ===
-        'doing',
+      (await main.ev(
+        `document.querySelector('li[data-type=taskItem] select.nm-task-status').value`
+      )) === 'doing',
     JSON.stringify(moved)
   )
   // ticking the box writes [x] to the note
   await main.ev(`document.querySelector('li[data-type=taskItem] .nm-task-box').click()`)
   await sleep(2500)
-  check('ticking the checkbox writes [x] to the note', /^- \[x\] Buy cake \^t/m.test(noteFile('Buy cake')))
+  check(
+    'ticking the checkbox writes [x] to the note',
+    /^- \[x\] Buy cake \^t/m.test(noteFile('Buy cake'))
+  )
   await main.ev(`document.querySelector('li[data-type=taskItem] .nm-task-box').click()`)
   await sleep(300)
   // typing at the end of a task keeps the id after the text
@@ -697,7 +715,8 @@ try {
   await sleep(2500)
   check(
     'the table is saved as a Markdown table',
-    /^\| .* \|$/m.test(noteFile('Buy cake')) && /^\| ---/m.test(noteFile('Buy cake')) &&
+    /^\| .* \|$/m.test(noteFile('Buy cake')) &&
+      /^\| ---/m.test(noteFile('Buy cake')) &&
       (await main.ev(`document.querySelectorAll('.ProseMirror table tr').length`)) === 4,
     JSON.stringify(noteFile('Buy cake').slice(-250))
   )
@@ -926,9 +945,7 @@ try {
   await sleep(500)
 
   // ---- Auto-tagging: the missing @ and # are written as you type (real key presses)
-  await main.ev(
-    `window.api.invoke('llm:connect')`
-  )
+  await main.ev(`window.api.invoke('llm:connect')`)
   await main.ev(
     `window.api.invoke('entities:upsert',{category:'person',name:'Matt Rowe',aliases:['Matt']})`
   )
@@ -1436,6 +1453,28 @@ try {
     )
   )
   await main.shot('07b-facts.png')
+  // The 3D view is a lazy toggle: it draws a canvas, then the list comes back.
+  await main.ev(`document.querySelector('[data-testid=ac-view-3d]')?.click()`)
+  for (
+    let i = 0;
+    i < 40 && !(await main.ev(`!!document.querySelector('[data-testid=world-view] canvas')`));
+    i++
+  )
+    await sleep(250)
+  check(
+    '3D view opens with a canvas',
+    await main.ev(`!!document.querySelector('[data-testid=world-view] canvas')`)
+  )
+  await sleep(2500)
+  await main.shot('07c-world.png')
+  await main.ev(`document.querySelector('[data-testid=ac-view-list]')?.click()`)
+  await sleep(500)
+  check(
+    'switching back shows the list',
+    await main.ev(
+      `!document.querySelector('[data-testid=world-view]') && !!document.querySelector('[data-testid=ac-section-facts]')`
+    )
+  )
   // The Email and Chat lists are sections of the same page (no orphaned pages).
   for (const [id, label] of [
     ['mail', 'Email'],
@@ -1484,9 +1523,7 @@ try {
     await sleep(1000)
   }
   // Co-Pilot (fake OpenRouter)
-  await main.ev(
-    `window.api.invoke('llm:connect')`
-  )
+  await main.ev(`window.api.invoke('llm:connect')`)
   await main.ev(keydown('j', true))
   await sleep(500)
   const send = async (t) => {
@@ -1595,9 +1632,7 @@ try {
     (await text()).includes('Quick answer on your computer') &&
       (await text()).includes('Polish With AI')
   )
-  await main.ev(
-    `window.api.invoke('llm:connect')`
-  )
+  await main.ev(`window.api.invoke('llm:connect')`)
   await sleep(500)
   await main.ev(
     `[...document.querySelectorAll('[aria-label="Quick actions"] button')].find(b=>b.textContent.includes('Draft follow-up')).click()`

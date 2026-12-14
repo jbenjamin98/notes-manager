@@ -1,9 +1,15 @@
+import { lazy, Suspense, useState } from 'react'
 import { useNavState } from '../nav'
 import ActionCenter from './ActionCenter'
 import ChatView from './ChatView'
 import EmailView from './EmailView'
 import FactsPage from './FactsPage'
 import type { GmailOverview, GmailStatus } from '@shared/contract'
+
+// The 3D world (three.js) is a separate chunk: nothing of it loads until you switch to it.
+const WorldPage = lazy(() => import('../world/WorldPage'))
+
+const VIEW_KEY = 'nm.actions.view'
 
 export type ActionsSection = 'act' | 'facts' | 'mail' | 'chat'
 
@@ -43,11 +49,35 @@ export default function ActionsPage({
   onSync: () => void
 }): React.JSX.Element {
   const [section, setSection] = useNavState<ActionsSection>('actions.section', 'act')
+  const [view, setViewState] = useState<'list' | '3d'>(() =>
+    localStorage.getItem(VIEW_KEY) === '3d' ? '3d' : 'list'
+  )
+  const setView = (v: 'list' | '3d'): void => {
+    setViewState(v)
+    localStorage.setItem(VIEW_KEY, v)
+  }
   return (
     <div className="flex h-full flex-col px-6 pt-5" data-testid="actions-page">
       <header className="mx-auto mb-3 w-full max-w-3xl">
         <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
           <h1 className="text-2xl font-semibold tracking-tight">Action Center</h1>
+          <div
+            role="group"
+            aria-label="View"
+            className="ml-auto inline-grid grid-cols-2 gap-0.5 rounded-full border border-line bg-field/70 p-0.5 text-xs font-semibold"
+          >
+            {(['list', '3d'] as const).map((v) => (
+              <button
+                key={v}
+                aria-pressed={view === v}
+                data-testid={`ac-view-${v}`}
+                onClick={() => setView(v)}
+                className={`rounded-full px-3 py-0.5 ${view === v ? 'bg-accent-soft text-accent' : 'text-muted hover:text-fg'}`}
+              >
+                {v === 'list' ? 'List' : '3D'}
+              </button>
+            ))}
+          </div>
         </div>
         <p className="mt-1 text-xs text-muted">
           Email, chat and meeting follow-ups that need you, most important first. Mark what matters
@@ -56,6 +86,7 @@ export default function ActionsPage({
         <div
           role="group"
           aria-label="Action Center sections"
+          hidden={view === '3d'}
           className="mt-3 inline-grid grid-cols-4 gap-1 rounded-full border border-line bg-field/70 p-0.5 text-xs font-semibold"
         >
           {SECTIONS.map((s) => (
@@ -72,8 +103,16 @@ export default function ActionsPage({
           ))}
         </div>
       </header>
-      <div className="mx-auto min-h-0 w-full max-w-3xl flex-1">
-        {section === 'act' ? (
+      <div
+        className={`mx-auto min-h-0 w-full flex-1 ${view === '3d' ? 'max-w-5xl pb-4' : 'max-w-3xl'}`}
+      >
+        {view === '3d' ? (
+          <Suspense
+            fallback={<p className="px-2 py-6 text-center text-sm text-muted">Loading 3D…</p>}
+          >
+            <WorldPage onFlash={onFlash} onList={() => setView('list')} />
+          </Suspense>
+        ) : section === 'act' ? (
           <ActionCenter onFlash={onFlash} onSettings={onSettings} />
         ) : section === 'facts' ? (
           <FactsPage embedded onFlash={onFlash} />
