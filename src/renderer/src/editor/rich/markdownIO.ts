@@ -92,7 +92,7 @@ export function richExtensions(o: RichOptions): AnyExtension[] {
       heading: { levels: [1, 2, 3, 4, 5, 6] },
       link: {
         openOnClick: false,
-        autolink: false,
+        autolink: true,
         // nm://src/<id> links go back to where a task or fact came from.
         isAllowedUri: (url, ctx) => ctx.defaultValidate(url) || url.startsWith('nm://')
       }

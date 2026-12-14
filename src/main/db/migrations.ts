@@ -517,5 +517,15 @@ CREATE TABLE task_events (
 );
 CREATE INDEX idx_task_events_task ON task_events(task_id, ts);
 `
+  },
+  {
+    version: 18,
+    name: 'task-people',
+    sql: `
+-- Tasks are always yours. Who a task is for or about is kept as related people instead of an owner.
+ALTER TABLE tasks ADD COLUMN people TEXT NOT NULL DEFAULT '[]';
+UPDATE tasks SET people = json_array(owner) WHERE is_mine = 0;
+UPDATE tasks SET owner = 'Me', is_mine = 1 WHERE is_mine = 0;
+`
   }
 ]

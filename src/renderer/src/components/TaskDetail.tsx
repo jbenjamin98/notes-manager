@@ -8,6 +8,7 @@ export interface TaskPatch {
   priority?: TaskItem['priority']
   stage?: Stage
   due?: string | null
+  people?: string[]
   description?: string
 }
 
@@ -17,12 +18,12 @@ interface Detail {
 }
 
 const EVENT_LABEL: Record<string, string> = {
+  people: 'Related people',
   created: 'Added',
   status: 'Status',
   stage: 'Column',
   priority: 'Priority',
-  due: 'Due date',
-  owner: 'Owner'
+  due: 'Due date'
 }
 
 const stamp = (ts: string): string =>
@@ -54,6 +55,7 @@ export default function TaskDetail({
   const [detail, setDetail] = useState<Detail>({ comments: [], events: [] })
   const [draft, setDraft] = useState('')
   const [text, setText] = useState(task.description)
+  const [person, setPerson] = useState('')
   const stage = stageOf(task)
 
   const load = useCallback(async () => {
@@ -70,7 +72,7 @@ export default function TaskDetail({
     return () => {
       live = false
     }
-  }, [task.id, task.status, task.stage, task.priority, task.due, task.owner, task.comments])
+  }, [task.id, task.status, task.stage, task.priority, task.due, task.people, task.comments])
 
   const addComment = async (): Promise<void> => {
     const body = draft.trim()
@@ -144,6 +146,36 @@ export default function TaskDetail({
             className={field}
           />
         </label>
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
+        <span className="text-muted">Related to</span>
+        {(task.people ?? []).map((p) => (
+          <span key={p} className="flex items-center gap-1 rounded-full bg-hover px-2 py-0.5">
+            {p}
+            <button
+              aria-label={`Remove ${p}`}
+              className="text-muted hover:text-danger"
+              onClick={() =>
+                onUpdate(task.id, { people: (task.people ?? []).filter((x) => x !== p) })
+              }
+            >
+              ×
+            </button>
+          </span>
+        ))}
+        <input
+          value={person}
+          onChange={(e) => setPerson(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && person.trim()) {
+              onUpdate(task.id, { people: [...(task.people ?? []), person.trim()] })
+              setPerson('')
+            }
+          }}
+          placeholder="Add a person, Enter"
+          aria-label="Add a related person"
+          className="w-36 rounded-md border border-line bg-field px-2 py-0.5"
+        />
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted">
         {task.sourceId && task.sourceLabel && (

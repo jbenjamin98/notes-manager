@@ -153,7 +153,8 @@ describe('vault (real filesystem)', () => {
           "SELECT owner, due_date AS due, priority, est_minutes AS est FROM tasks WHERE id='tabc123'"
         )
         .get() as never
-    expect(row()).toEqual({ owner: 'Priya', due: '2026-12-01', priority: 'High', est: 30 })
+    expect(row()).toEqual({ owner: 'Me', due: '2026-12-01', priority: 'High', est: 30 })
+    expect(vault.listTasks().find((t) => t.id === 'tabc123')?.people).toEqual(['Priya'])
     const line = (): string =>
       readFileSync(file, 'utf8')
         .split('\n')
@@ -163,7 +164,8 @@ describe('vault (real filesystem)', () => {
     // A later reindex of the stripped line keeps the table's values.
     db.exec('DELETE FROM file_state')
     await vault.reconcile()
-    expect(row()).toEqual({ owner: 'Priya', due: '2026-12-01', priority: 'High', est: 30 })
+    expect(row()).toEqual({ owner: 'Me', due: '2026-12-01', priority: 'High', est: 30 })
+    expect(vault.listTasks().find((t) => t.id === 'tabc123')?.people).toEqual(['Priya'])
 
     await vault.updateTask('tabc123', { due: '2026-12-09', priority: 'Low', stage: 'review' })
     expect(line()).toBe('- [ ] Verify firewall rules ^tabc123') // note untouched
@@ -181,6 +183,10 @@ describe('vault (real filesystem)', () => {
     expect(vault.listTasks().find((t) => t.id === 'tabc123')?.comments).toBe(1)
     expect(vault.deleteTaskComment(c.id)).toBe(true)
     expect(vault.taskDetail('tabc123').comments).toEqual([])
+
+    await vault.updateTask('tabc123', { people: ['Priya', 'Joe', 'Joe'] })
+    expect(vault.listTasks().find((t) => t.id === 'tabc123')?.people).toEqual(['Priya', 'Joe'])
+    expect(vault.listTasks().find((t) => t.id === 'tabc123')?.entities?.map((e) => e.name)).toContain('Joe')
 
     // Editing the wording writes the line.
     await vault.updateTask('tabc123', { description: 'Verify the firewall' })
@@ -217,8 +223,9 @@ describe('vault (real filesystem)', () => {
     expect(db.prepare("SELECT is_mine FROM tasks WHERE id='tdef456'").get()).toMatchObject({
       is_mine: 1
     })
+    // Every task is mine; `@Sarah` makes it related to Sarah.
     expect(db.prepare("SELECT is_mine FROM tasks WHERE id='tabc123'").get()).toMatchObject({
-      is_mine: 0
+      is_mine: 1
     })
 
     expect(await vault.setTaskDone('tabc123', true)).toBe(true)

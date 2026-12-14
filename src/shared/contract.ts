@@ -301,7 +301,9 @@ const TaskRow = z.object({
   autoDue: z.boolean(),
   /** The insight this task came from, and a readable name for it ("Chat · Priya · Nov 14"). */
   sourceId: z.string().nullable().default(null),
-  sourceLabel: z.string().nullable().default(null)
+  sourceLabel: z.string().nullable().default(null),
+  /** People the task is related to (who you owe it to, or who it is about). */
+  people: z.array(z.string()).optional()
 })
 export type TaskRow = z.infer<typeof TaskRow>
 
@@ -879,7 +881,7 @@ export const contract = {
         .regex(/^\d{4}-\d{2}-\d{2}$/)
         .nullable()
         .optional(),
-      owner: z.string().optional(),
+      people: z.array(z.string().min(1).max(80)).max(20).optional(),
       description: z.string().optional()
     }),
     output: z.boolean()

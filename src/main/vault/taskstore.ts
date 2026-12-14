@@ -27,6 +27,7 @@ export interface TaskFieldsSnap {
   est: number | null
   stage: string
   autoDue: boolean
+  people?: string[]
 }
 
 export interface TaskSnapshot {
@@ -82,7 +83,9 @@ export function commentCounts(db: Db): Map<string, number> {
 
 export function exportSnapshot(db: Db): TaskSnapshot {
   const rows = db
-    .prepare('SELECT id, owner, due_date, priority, est_minutes, stage, auto_due FROM tasks')
+    .prepare(
+      'SELECT id, owner, due_date, priority, est_minutes, stage, auto_due, people FROM tasks'
+    )
     .all() as unknown as {
     id: string
     owner: string
@@ -91,6 +94,7 @@ export function exportSnapshot(db: Db): TaskSnapshot {
     est_minutes: number | null
     stage: string
     auto_due: number
+    people: string
   }[]
   const tasks: Record<string, TaskFieldsSnap> = {}
   for (const r of rows)
@@ -100,7 +104,8 @@ export function exportSnapshot(db: Db): TaskSnapshot {
       priority: r.priority,
       est: r.est_minutes,
       stage: r.stage,
-      autoDue: !!r.auto_due
+      autoDue: !!r.auto_due,
+      people: JSON.parse(r.people || '[]') as string[]
     }
   const comments = db
     .prepare('SELECT task_id AS taskId, ts, body FROM task_comments ORDER BY id')

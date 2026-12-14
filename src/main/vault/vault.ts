@@ -87,11 +87,13 @@ export interface TaskRow {
   /** The insight this task came from (to reopen the source), and how to name it. */
   sourceId: string | null
   sourceLabel: string | null
+  people?: string[]
 }
 
 export interface TaskItem {
   /** How many comments it has. */
   comments?: number
+  people?: string[]
   id: string
   description: string
   owner: string
@@ -886,7 +888,7 @@ export class Vault {
         `SELECT t.id, t.description, t.owner, t.is_mine AS isMine, t.due_date AS due, t.priority,
                 t.est_minutes AS estMinutes, t.status, t.stage, t.completed_at AS completedAt,
                 t.auto_owner AS autoOwner, t.auto_due AS autoDue,
-                t.source_id AS sourceId, t.source_label AS sourceLabel,
+                t.source_id AS sourceId, t.source_label AS sourceLabel, t.people,
                 CASE WHEN n.type = 'inbox' THEN date(t.assigned_at, 'localtime')
                      ELSE MIN(n.date, date(t.assigned_at, 'localtime')) END AS since,
                 n.file_path AS notePath, n.title AS noteTitle, n.account
@@ -903,18 +905,27 @@ export class Vault {
     const counts = commentCounts(this.db)
     return rows
       .filter((r) => !CONFLICT_RE.test(r.notePath))
-      .map((r) => ({
-        ...r,
-        comments: counts.get(r.id) ?? 0,
-        isMine: !!r.isMine,
-        autoOwner: !!r.autoOwner,
-        autoDue: !!r.autoDue,
-        // Who or what the task is about: every kind of name in its wording (people, companies, places...).
-        entities: extractEntities(
+      .map((r) => {
+        const people = JSON.parse((r as unknown as { people: string }).people || '[]') as string[]
+        // Who or what the task is about: every kind of name in its wording (people, companies, places...),
+        // plus the people it was related to by hand.
+        const entities = extractEntities(
           { title: '', body: r.description, attendees: [], account: null },
           matcher
         ).map((e) => ({ id: entityId(e.category, e.name), name: e.name, category: e.category }))
-      }))
+        for (const name of people)
+          if (!entities.some((e) => e.name.toLowerCase() === name.toLowerCase()))
+            entities.push({ id: entityId('person', name), name, category: 'person' })
+        return {
+          ...r,
+          people,
+          comments: counts.get(r.id) ?? 0,
+          isMine: !!r.isMine,
+          autoOwner: !!r.autoOwner,
+          autoDue: !!r.autoDue,
+          entities
+        }
+      })
   }
 
   // ------------------------------------------------------------- task table
@@ -972,20 +983,19 @@ export class Vault {
       priority?: 'High' | 'Medium' | 'Low' | null
       stage?: 'todo' | 'doing' | 'review' | 'blocked' | 'done' | 'canceled'
       due?: string | null
-      owner?: string
+      people?: string[]
       description?: string
     }
   ): Promise<boolean> {
     const rel = this.taskPath(taskId)
     if (!rel) return false
     const cur = this.db
-      .prepare('SELECT status, stage, priority, due_date, owner FROM tasks WHERE id = ?')
+      .prepare('SELECT status, stage, priority, due_date FROM tasks WHERE id = ?')
       .get(taskId) as unknown as {
       status: string
       stage: string
       priority: string | null
       due_date: string | null
-      owner: string
     }
     const st = patch.stage
     const wantBox = st
@@ -1026,13 +1036,18 @@ export class Vault {
         .run(patch.due, taskId)
       addEvent(this.db, taskId, 'due', `${cur.due_date ?? 'none'} → ${patch.due ?? 'none'}`)
     }
-    if (patch.owner !== undefined && patch.owner.trim() && patch.owner.trim() !== cur.owner) {
-      const o = patch.owner.trim()
-      const mine = new Set(['me', ...this.meAliases().map((a) => a.toLowerCase())])
-      this.db
-        .prepare('UPDATE tasks SET owner = ?, is_mine = ? WHERE id = ?')
-        .run(o, mine.has(o.toLowerCase()) ? 1 : 0, taskId)
-      addEvent(this.db, taskId, 'owner', `${cur.owner} → ${o}`)
+    if (patch.people) {
+      const next = [...new Set(patch.people.map((p) => p.trim()).filter(Boolean))]
+      const prev = JSON.parse(
+        (this.db.prepare('SELECT people FROM tasks WHERE id = ?').get(taskId) as { people: string })
+          .people || '[]'
+      ) as string[]
+      if (next.join('\n') !== prev.join('\n')) {
+        this.db
+          .prepare('UPDATE tasks SET people = ? WHERE id = ?')
+          .run(JSON.stringify(next), taskId)
+        addEvent(this.db, taskId, 'people', next.join(', ') || 'none')
+      }
     }
     if (st && st !== 'done' && st !== 'canceled') {
       const prevStage = cur.status === 'open' ? cur.stage : 'todo'
@@ -1111,7 +1126,7 @@ export class Vault {
       .prepare(
         `SELECT t.id, t.description, t.owner, t.is_mine AS isMine, t.due_date AS due, t.priority,
                 t.est_minutes AS estMinutes, t.status, t.stage, t.auto_owner AS autoOwner, t.auto_due AS autoDue,
-                t.source_id AS sourceId, t.source_label AS sourceLabel
+                t.source_id AS sourceId, t.source_label AS sourceLabel, t.people
            FROM tasks t JOIN notes n ON n.id = t.note_id WHERE n.file_path = ?
           ORDER BY t.rowid`
       )
@@ -1122,6 +1137,7 @@ export class Vault {
     })[]
     return rows.map((r) => ({
       ...r,
+      people: JSON.parse((r as unknown as { people: string }).people || '[]') as string[],
       isMine: !!r.isMine,
       autoOwner: !!r.autoOwner,
       autoDue: !!r.autoDue

@@ -294,10 +294,13 @@ if (!app.requestSingleInstanceLock()) {
       onChanged: () => send('nudges:changed', { unread: engine?.unread() ?? 0 })
     })
 
+    // Tests on a headless Linux box have no OS keyring: NM_E2E_PLAIN_SECRETS stores them unencrypted
+    // (in the throw-away test profile only). Real use never sets it.
+    const plain = !!process.env['NM_E2E_PLAIN_SECRETS']
     const secrets = createSecretStore(join(app.getPath('userData'), 'secrets.json'), {
-      available: () => safeStorage.isEncryptionAvailable(),
-      encrypt: (p) => safeStorage.encryptString(p),
-      decrypt: (b) => safeStorage.decryptString(b)
+      available: () => plain || safeStorage.isEncryptionAvailable(),
+      encrypt: (p) => (plain ? Buffer.from(p, 'utf8') : safeStorage.encryptString(p)),
+      decrypt: (b) => (plain ? b.toString('utf8') : safeStorage.decryptString(b))
     })
     // Earlier versions kept a key per AI provider; only the OpenRouter sign-in is used now.
     for (const old of ['gemini', 'groq', 'openai', 'anthropic']) secrets.delete('llm.' + old)
@@ -423,7 +426,15 @@ if (!app.requestSingleInstanceLock()) {
     llmRef = llm
     const openrouter = new OpenRouterOAuth({
       saveKey: (k) => secrets.set('llm.openrouter', k),
-      openExternal: (u) => void shell.openExternal(u)
+      // Tests point the sign-in at a local fake (NM_OPENROUTER_AUTH_URL) that calls the app back
+      // by itself; real use never sets it and opens the browser.
+      ...(process.env['NM_OPENROUTER_AUTH_URL']
+        ? {
+            authUrl: process.env['NM_OPENROUTER_AUTH_URL'],
+            exchangeUrl: process.env['NM_OPENROUTER_EXCHANGE_URL'],
+            openExternal: (u: string) => void fetch(u).catch(() => undefined)
+          }
+        : { openExternal: (u: string) => void shell.openExternal(u) })
     })
     const tagger = new AutoTagger({
       db,

@@ -1564,3 +1564,14 @@ li[data-state='canceled'] > .nm-task-body {
   background: var(--accent-soft);
   border-radius: 3px;
 }
+/* A Google Doc / Sheet / Slides address in a note shows as a chip. */
+.ProseMirror a[href*='docs.google.com'],
+.ProseMirror a[href*='drive.google.com'] {
+  text-decoration: none;
+  padding: 0 0.5em;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--hover);
+  color: var(--fg);
+  font-size: 0.9em;
+}

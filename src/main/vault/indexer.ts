@@ -117,18 +117,19 @@ export function indexNote(
       stage: string
       auto_due: number
       status: string
+      people: string
     }
     const getRow = db.prepare(
-      'SELECT owner,due_date,priority,est_minutes,stage,auto_due,status FROM tasks WHERE id = ?'
+      'SELECT owner,due_date,priority,est_minutes,stage,auto_due,status,people FROM tasks WHERE id = ?'
     )
     const upsert = db.prepare(
-      `INSERT INTO tasks (id,note_id,line_hash,description,owner,is_mine,due_date,priority,est_minutes,status,completed_at,auto_owner,auto_due,source_id,source_label,stage)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+      `INSERT INTO tasks (id,note_id,line_hash,description,owner,is_mine,due_date,priority,est_minutes,status,completed_at,auto_owner,auto_due,source_id,source_label,stage,people)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
        ON CONFLICT(id) DO UPDATE SET line_hash=excluded.line_hash,description=excluded.description,
          owner=excluded.owner,is_mine=excluded.is_mine,due_date=excluded.due_date,priority=excluded.priority,
          est_minutes=excluded.est_minutes,status=excluded.status,completed_at=excluded.completed_at,
          auto_owner=excluded.auto_owner,auto_due=excluded.auto_due,
-         source_id=excluded.source_id,source_label=excluded.source_label,stage=excluded.stage`
+         source_id=excluded.source_id,source_label=excluded.source_label,stage=excluded.stage,people=excluded.people`
     )
     const firstSeenDone = new Date(
       Math.min(Date.now(), new Date(`${noteDateIso}T12:00:00`).getTime())
@@ -153,7 +154,12 @@ export function indexNote(
       const snap = row ? undefined : input.restore?.[t.id]
       const base: Row | TaskFieldsSnap | undefined = row ?? snap
       const has = (f: string): boolean => t.fields.includes(f)
-      const owner = has('owner') ? t.owner : (base?.owner ?? t.owner)
+      // Tasks are always yours. A `| @Sarah` field means the task is related to Sarah.
+      const owner = 'Me'
+      const people = new Set<string>(
+        row ? (JSON.parse(row.people || '[]') as string[]) : (snap?.people ?? [])
+      )
+      if (has('owner') && !mine.has(t.owner.toLowerCase())) people.add(t.owner)
       let due: string | null = has('due')
         ? t.due
         : base
@@ -190,7 +196,7 @@ export function indexNote(
         sha256(`${t.description}|${owner}|${due}|${priority}|${stage}`),
         t.description,
         owner,
-        mine.has(owner.toLowerCase()) ? 1 : 0,
+        1,
         due,
         priority,
         est,
@@ -200,7 +206,8 @@ export function indexNote(
         autoDue,
         t.sourceId,
         t.sourceLabel,
-        stage
+        stage,
+        JSON.stringify([...people])
       )
       if (!row) addEvent(db, t.id, 'created', relPath)
       else if (row.status !== status) addEvent(db, t.id, 'status', `${row.status} → ${status}`)
