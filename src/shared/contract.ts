@@ -70,11 +70,14 @@ export const SettingsSchema = z.object({
     }),
   assistant: z
     .object({
-      persona: z.enum(['nova', 'pip', 'sage', 'rook']).default('nova'),
+      /** Kept for old settings files: there is one Co-Pilot now (the owner's avatar). */
+      persona: z.string().default('me'),
+      /** People, folders or words the writing style is never learned from. */
+      styleExclude: z.array(z.string().max(80)).max(50).default([]),
       /** The assistant messages you on its own (brief, meeting heads-up, overdue, reply owed, wrap-up). */
       proactive: z.boolean().default(true)
     })
-    .default({ persona: 'nova', proactive: true }),
+    .default({ persona: 'me', styleExclude: [], proactive: true }),
   /** Writing the missing @ and # into what you type. */
   autoTag: z
     .object({
@@ -1347,6 +1350,20 @@ export const contract = {
     output: z.object({ path: z.string().nullable() })
   },
   'inbox:refresh': { input: z.void(), output: z.object({ added: z.number() }) },
+  'voice:get': {
+    input: z.void(),
+    output: z.object({ guide: z.string(), updatedAt: z.string().nullable() })
+  },
+  'voice:learn': {
+    input: z.void(),
+    output: z.object({
+      ok: z.boolean(),
+      message: z.string(),
+      guide: z.string(),
+      counts: z.object({ email: z.number(), chat: z.number(), notes: z.number() })
+    })
+  },
+  'voice:save': { input: z.object({ guide: z.string().max(1800) }), output: z.null() },
   'inbox:filed': { input: z.void(), output: z.array(FiledItem) },
   'inbox:filed-reviewed': { input: z.object({ id: z.string() }), output: z.null() },
   'inbox:filed-undo': { input: z.object({ id: z.string() }), output: z.null() },

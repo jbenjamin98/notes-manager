@@ -33,6 +33,7 @@ import { scheduleSelfTest } from './google/health'
 import { insightsFromChat, insightsFromMeeting, type PipelineDeps } from './insights/pipeline'
 import { insightsFromMail } from './insights/mail'
 import { autoFileInsights } from './insights/accept'
+import { learnAndSave, loadStyle, shouldRelearn } from './voice/voice'
 import type { MeetingRead } from './google/meet'
 import { GmailSync, guessEmail } from './gmail/sync'
 import { smartOverview } from './gmail/extra'
@@ -80,6 +81,8 @@ async function startVault(root: string): Promise<void> {
     () => getSettings().autoTag.hidden ?? []
   )
   await vault.init()
+  // Start writing like the owner right away (the learned style guide lives in the vault).
+  await loadStyle(vault).catch(() => undefined)
   mainWindow?.webContents.send('vault:changed', { paths: [] })
 }
 
@@ -373,6 +376,20 @@ if (!app.requestSingleInstanceLock()) {
         }
         // Knowledge from email and chat is filed into notes (marked Auto), not queued for review.
         if (vault) await autoFileInsights(d, vault, new Date(), getSettings().meAliases)
+        // Learn the owner's writing style the first time, and refresh it monthly (never over hand edits).
+        if (vault && llmRef && getSettings().llm.enabled && (await shouldRelearn(d, vault))) {
+          const s = getSettings()
+          await learnAndSave({
+            db: d,
+            vault,
+            llm: llmRef,
+            exclude: s.assistant.styleExclude,
+            mailBodies:
+              s.google.readMailBodies && hub.mailAvailable()
+                ? (ids) => hub.mailBodies(ids)
+                : undefined
+          }).catch(() => undefined) // too little writing yet: try again on a later run
+        }
         return n
       })()
         .catch((e) => {

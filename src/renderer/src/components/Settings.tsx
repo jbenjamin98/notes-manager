@@ -4,7 +4,7 @@ import { relativeTime } from '../format'
 import { NUDGE_RULES } from '../nudgeRules'
 import { ArrowLeftIcon } from './Icons'
 import AiSettings from './AiSettings'
-import PersonaPicker from './PersonaPicker'
+import WritingStyle from './WritingStyle'
 import CaptureSettings from './CaptureSettings'
 import AutoTagSettings from './AutoTagSettings'
 import { BridgeSetup } from './BridgeSetup'
@@ -36,7 +36,7 @@ const GROUPS: { id: string; label: string; sections: string[] }[] = [
   {
     id: 'ai',
     label: 'AI',
-    sections: ['AI Co-Pilot', 'Your Assistant', 'Auto-Tagging', 'Privacy']
+    sections: ['AI Co-Pilot', 'Writing Style', 'Auto-Tagging', 'Privacy']
   },
   {
     id: 'alerts',
@@ -533,8 +533,8 @@ export default function Settings({
               <AutoTagSettings />
             </Section>
 
-            <Section title="Your Assistant">
-              <PersonaPicker />
+            <Section title="Writing Style">
+              <WritingStyle />
             </Section>
 
             <Section title="AI Co-Pilot">

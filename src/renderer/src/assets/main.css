@@ -1575,3 +1575,23 @@ li[data-state='canceled'] > .nm-task-body {
   color: var(--fg);
   font-size: 0.9em;
 }
+
+/* The Co-Pilot portrait breathes slowly (see PersonaAvatar). */
+.avp-breathe {
+  animation: avp-breathe 4.5s ease-in-out infinite;
+}
+@keyframes avp-breathe {
+  0%,
+  100% {
+    transform: scale(1.18) translateY(6%);
+  }
+  50% {
+    transform: scale(1.2) translateY(5%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .avp-breathe,
+  .avatar-think {
+    animation: none;
+  }
+}

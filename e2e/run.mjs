@@ -1156,6 +1156,23 @@ try {
       `(()=>{const t=document.querySelector('[data-testid=tag-health-summary]')?.innerText ?? '';return /automatic tags kept/.test(t) && /taken off/.test(t)})()`
     )
   )
+  // Writing style: edit the guide, save it, and it is kept in the vault.
+  await main.ev(
+    setValue(
+      'textarea[aria-label="Writing style guide"]',
+      'Short and dry. No exclamation marks.',
+      'HTMLTextAreaElement'
+    )
+  )
+  await sleep(200)
+  await clickText('Save Changes')
+  await sleep(600)
+  check(
+    'the writing style guide is saved and used',
+    await main.ev(
+      `window.api.invoke('voice:get').then(r => r.ok && r.data.guide === 'Short and dry. No exclamation marks.')`
+    )
+  )
   await main.ev(`document.querySelector('button[aria-label=Settings]').click()`)
   await sleep(500)
 

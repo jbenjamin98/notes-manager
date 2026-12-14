@@ -10,6 +10,7 @@ import { LlmUnavailable, type JsonRequest, type JsonResult } from '../llm/router
 import { classifyIntent } from './intent'
 import { ftsQuery, retrieve } from './retrieve'
 import { Assistant, type ActionSources, type JsonGenerator } from './assistant'
+import { setStyleGuide } from '../../shared/personas'
 
 const NOW = new Date(2026, 10, 13, 10, 0) // Fri 13 Nov 2026, 10:00
 
@@ -620,9 +621,10 @@ describe('the assistant converses (it decides what you meant)', () => {
     }
   })
 
-  it("speaks in the chosen persona's own voice", async () => {
-    const mk = async (persona: string): Promise<string> => {
-      const e = await setup(() => ({ action: 'answer', answer: 'ok', cited: [] }), { persona })
+  it("speaks in the owner's learned writing style", async () => {
+    const mk = async (guide: string): Promise<string> => {
+      setStyleGuide(guide)
+      const e = await setup(() => ({ action: 'answer', answer: 'ok', cited: [] }))
       try {
         await e.assistant.send('hey')
         return e.calls[0].system
@@ -630,9 +632,12 @@ describe('the assistant converses (it decides what you meant)', () => {
         await done(e)
       }
     }
-    expect(await mk('rook')).toContain('You are Rook, dry and blunt')
-    expect(await mk('pip')).toContain('You are Pip')
-    expect(await mk('sage')).not.toContain('You are Pip')
+    try {
+      expect(await mk('Short and dry. Never an exclamation mark.')).toContain('Short and dry')
+      expect(await mk('')).not.toContain('style guide')
+    } finally {
+      setStyleGuide('')
+    }
   })
 
   it('keeps the conversation: earlier turns are in the prompt', async () => {
@@ -686,19 +691,21 @@ describe("automatic messages are written in the persona's voice", () => {
         'Two things today and one of them is late. Do the firewall rules before the 9:00 and you may keep your evening.'
     }))
     try {
-      const text = await (e.assistant as unknown as Composer).compose(cand, 'rook', '2026-11-13')
+      setStyleGuide('Short and dry.')
+      const text = await (e.assistant as unknown as Composer).compose(cand, 'me', '2026-11-13')
       expect(text).toMatch(/firewall rules/)
-      expect(e.calls[0].system).toContain('You are Rook, dry and blunt')
+      expect(e.calls[0].system).toContain('Short and dry')
       expect(e.calls[0].user).toContain('Update firewall rules')
       expect(e.calls[0].tier).toBe('extract')
     } finally {
+      setStyleGuide('')
       await done(e)
     }
     const off = await setup(() => {
       throw new LlmUnavailable('no-key', 'no key')
     })
     try {
-      expect(await (off.assistant as unknown as Composer).compose(cand, 'rook', '2026-11-13')).toBe(
+      expect(await (off.assistant as unknown as Composer).compose(cand, 'me', '2026-11-13')).toBe(
         cand.body
       )
     } finally {

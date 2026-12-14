@@ -3,7 +3,6 @@ import type { ChatMessage, Input, Proposal } from '@shared/contract'
 import Typewriter from './Typewriter'
 import Thinking from './Thinking'
 import PersonaAvatar from './PersonaAvatar'
-import { usePersona } from '../aiMode'
 import { PERSONAS } from '@shared/personas'
 import { aiHealth } from '@shared/aiHealth'
 import { useLlmStatus, useNow } from '../hooks'
@@ -336,7 +335,6 @@ export default function AssistantDrawer({
   const [busyCard, setBusyCard] = useState<string | null>(null)
   const [cardErr, setCardErr] = useState<Record<string, string>>({})
   const [aiReady, setAiReady] = useState<boolean | null>(null)
-  const [persona] = usePersona()
   const [thinking, setThinking] = useState<string | null>(null)
   const [fresh, setFresh] = useState<Set<string>>(new Set())
   // Quick (free) answers remember their request so "Polish With AI" can redo them with a model.
@@ -566,12 +564,10 @@ export default function AssistantDrawer({
         </div>
         <div className="av-stage relative" data-testid="assistant-avatar">
           <span aria-hidden className="av-halo absolute inset-0 rounded-full" />
-          <PersonaAvatar id={persona} size={compactHead ? 64 : 104} live mood={moodS.mood} />
+          <PersonaAvatar size={compactHead ? 64 : 104} live mood={moodS.mood} />
         </div>
         <h2 className="mt-1.5 text-center leading-tight">
-          <span className="block text-base font-semibold tracking-tight">
-            {PERSONAS[persona].name}
-          </span>
+          <span className="block text-base font-semibold tracking-tight">{PERSONAS.me.name}</span>
           <span className="block text-xs text-muted" aria-live="polite">
             {MOOD_LINE[moodS.mood]}
           </span>

@@ -55,6 +55,7 @@ import { buildRollup, rollupMarkdown, weekStartOf } from './rollup/rollup'
 import { PROVIDERS } from './llm/providers'
 import { googleHandlers } from './ipc/google'
 import { inboxHandlers } from './ipc/inbox'
+import { voiceHandlers } from './ipc/voice'
 import { aiHandlers, llmStatusFor } from './ipc/ai'
 import type { Ctx, Handlers } from './ipc/types'
 
@@ -621,6 +622,7 @@ export function registerIpc(ctx: Ctx): void {
     },
     ...googleHandlers(ctx),
     ...inboxHandlers(ctx),
+    ...voiceHandlers(ctx),
     ...aiHandlers(ctx)
   }
 

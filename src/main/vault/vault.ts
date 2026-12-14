@@ -171,6 +171,21 @@ export class Vault {
     return join(this.root, ...rel.split('/'))
   }
 
+  /** A small plain-text file the app keeps in the vault's system folder (not an indexed note). */
+  async readSystemFile(name: string): Promise<{ text: string; updatedAt: string } | null> {
+    const file = this.abs(`system/${name}`)
+    try {
+      const [text, st] = await Promise.all([readText(file), fs.stat(file)])
+      return { text, updatedAt: st.mtime.toISOString() }
+    } catch {
+      return null
+    }
+  }
+
+  async writeSystemFile(name: string, text: string): Promise<void> {
+    await atomicWrite(this.abs(`system/${name}`), text)
+  }
+
   async init(): Promise<void> {
     for (const d of SUBDIRS) await fs.mkdir(join(this.root, d), { recursive: true })
     await this.loadRegistry()
