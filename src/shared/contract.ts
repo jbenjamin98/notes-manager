@@ -811,6 +811,40 @@ const NoteContent = z.object({ content: z.string(), hash: z.string() })
 const SaveResult = z.object({ ok: z.boolean(), content: z.string(), hash: z.string() })
 
 /** channel -> { input schema, output schema }. Add new IPC here first. */
+const RelationInfo = z.object({
+  a: z.string(),
+  b: z.string(),
+  kind: z.string(),
+  label: z.string(),
+  dir: z.enum(['ab', 'ba', 'both']),
+  status: z.enum(['proposed', 'confirmed', 'rejected']),
+  confidence: z.number(),
+  evidence: z.string()
+})
+export const RelationGraph = z.object({
+  nodes: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      category: z.string(),
+      notes: z.number(),
+      lastSeen: z.string().nullable()
+    })
+  ),
+  edges: z.array(
+    z.object({
+      a: z.string(),
+      b: z.string(),
+      support: z.number(),
+      dates: z.array(z.string()),
+      relation: RelationInfo.nullable()
+    })
+  ),
+  from: z.string().nullable(),
+  to: z.string().nullable(),
+  proposed: z.number()
+})
+
 export const contract = {
   'app:info': { input: z.void(), output: AppInfo },
   'settings:get': { input: z.void(), output: SettingsSchema },
@@ -1364,6 +1398,22 @@ export const contract = {
     })
   },
   'voice:save': { input: z.object({ guide: z.string().max(1800) }), output: z.null() },
+  'relations:graph': { input: z.void(), output: RelationGraph },
+  'relations:analyze': {
+    input: z.void(),
+    output: z.object({ ok: z.boolean(), message: z.string(), proposed: z.number() })
+  },
+  'relations:decide': {
+    input: z.object({
+      a: z.string(),
+      b: z.string(),
+      decision: z.enum(['confirm', 'reject']),
+      kind: z.string().max(40).optional(),
+      label: z.string().max(60).optional(),
+      dir: z.enum(['ab', 'ba', 'both']).optional()
+    }),
+    output: z.null()
+  },
   'inbox:filed': { input: z.void(), output: z.array(FiledItem) },
   'inbox:filed-reviewed': { input: z.object({ id: z.string() }), output: z.null() },
   'inbox:filed-undo': { input: z.object({ id: z.string() }), output: z.null() },
@@ -1518,3 +1568,5 @@ export interface Api {
   ): Promise<Result<Output<C>>>
   on<E extends EventChannel>(event: E, listener: (payload: EventPayload<E>) => void): () => void
 }
+
+export type RelationGraph = z.infer<typeof RelationGraph>

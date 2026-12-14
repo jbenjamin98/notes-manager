@@ -43,7 +43,8 @@ export default function ActionsPage({
   onSync,
   tasks,
   onUpdateTask,
-  onOpenNote
+  onOpenNote,
+  onOpenEntity
 }: {
   onFlash: (m: string, undo?: () => void) => void
   onSettings: () => void
@@ -54,6 +55,7 @@ export default function ActionsPage({
   tasks: TaskItem[]
   onUpdateTask: (id: string, patch: TaskPatch) => void
   onOpenNote: (path: string) => void
+  onOpenEntity: (id: string) => void
 }): React.JSX.Element {
   const [section, setSection] = useNavState<ActionsSection>('actions.section', 'act')
   const [view, setViewState] = useState<'list' | '3d'>(() =>
@@ -123,6 +125,7 @@ export default function ActionsPage({
               tasks={tasks}
               onUpdateTask={onUpdateTask}
               onOpenNote={onOpenNote}
+              onOpenEntity={onOpenEntity}
             />
           </Suspense>
         ) : section === 'act' ? (

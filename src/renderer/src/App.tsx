@@ -1026,6 +1026,7 @@ function App(): React.JSX.Element {
               tasks={tasks}
               onUpdateTask={(id, patch) => void updateTask(id, patch)}
               onOpenNote={open}
+              onOpenEntity={openEntity}
             />
           ) : view === 'tasks' ? (
             <TasksDashboard

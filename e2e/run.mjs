@@ -1498,6 +1498,15 @@ try {
   )
   await sleep(1500)
   await main.shot('07d-task-board.png')
+  await main.ev(`document.querySelector('[data-testid=world-scene-relations]')?.click()`)
+  await sleep(1500)
+  check(
+    'the Relationships scene opens with its canvas and a find button',
+    await main.ev(
+      `!!document.querySelector('[data-testid=relations-world] canvas') && !!document.querySelector('[data-testid=relations-find]')`
+    )
+  )
+  await main.shot('07e-constellation.png')
   await main.ev(`document.querySelector('[data-testid=world-scene-insights]')?.click()`)
   await sleep(500)
   await main.ev(`document.querySelector('[data-testid=ac-view-list]')?.click()`)

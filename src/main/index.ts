@@ -33,6 +33,7 @@ import { scheduleSelfTest } from './google/health'
 import { insightsFromChat, insightsFromMeeting, type PipelineDeps } from './insights/pipeline'
 import { insightsFromMail } from './insights/mail'
 import { autoFileInsights } from './insights/accept'
+import { proposeRelations } from './entities/relations'
 import { learnAndSave, loadStyle, shouldRelearn } from './voice/voice'
 import type { MeetingRead } from './google/meet'
 import { GmailSync, guessEmail } from './gmail/sync'
@@ -376,6 +377,9 @@ if (!app.requestSingleInstanceLock()) {
         }
         // Knowledge from email and chat is filed into notes (marked Auto), not queued for review.
         if (vault) await autoFileInsights(d, vault, new Date(), getSettings().meAliases)
+        // Propose what the strongest links mean (works with, customer of...); the owner confirms in the 3D constellation.
+        if (llmRef && getSettings().llm.enabled)
+          await proposeRelations(d, llmRef, 12).catch(() => 0)
         // Learn the owner's writing style the first time, and refresh it monthly (never over hand edits).
         if (vault && llmRef && getSettings().llm.enabled && (await shouldRelearn(d, vault))) {
           const s = getSettings()

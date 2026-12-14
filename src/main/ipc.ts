@@ -56,6 +56,7 @@ import { PROVIDERS } from './llm/providers'
 import { googleHandlers } from './ipc/google'
 import { inboxHandlers } from './ipc/inbox'
 import { voiceHandlers } from './ipc/voice'
+import { relationsHandlers } from './ipc/relations'
 import { aiHandlers, llmStatusFor } from './ipc/ai'
 import type { Ctx, Handlers } from './ipc/types'
 
@@ -623,6 +624,7 @@ export function registerIpc(ctx: Ctx): void {
     ...googleHandlers(ctx),
     ...inboxHandlers(ctx),
     ...voiceHandlers(ctx),
+    ...relationsHandlers(ctx),
     ...aiHandlers(ctx)
   }
 

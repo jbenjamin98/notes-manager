@@ -538,5 +538,28 @@ ALTER TABLE insights ADD COLUMN filed_path TEXT;
 ALTER TABLE insights ADD COLUMN filed_line TEXT;
 ALTER TABLE insights ADD COLUMN filed_at TEXT;
 `
+  },
+  {
+    version: 20,
+    name: 'entity-relations',
+    sql: `
+-- What kind of relationship two entities have (works with, reports to, customer of...). The AI proposes,
+-- the owner confirms or corrects; a pair is stored once (a < b by id). Who is linked to whom is not
+-- stored: it is recomputed from the notes and insights, so this only holds the decisions.
+CREATE TABLE entity_relations (
+  a TEXT NOT NULL,
+  b TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  label TEXT NOT NULL DEFAULT '',
+  -- 'ab' a is the subject (a reports to b), 'ba' the other way round, 'both' mutual, '' none
+  dir TEXT NOT NULL DEFAULT 'both',
+  status TEXT NOT NULL DEFAULT 'proposed' CHECK (status IN ('proposed','confirmed','rejected')),
+  confidence REAL NOT NULL DEFAULT 0.5,
+  evidence TEXT NOT NULL DEFAULT '',
+  typed_support INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (a, b)
+);
+`
   }
 ]

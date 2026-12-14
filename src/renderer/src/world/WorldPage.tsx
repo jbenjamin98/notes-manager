@@ -1,6 +1,7 @@
 import { Component, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { TaskItem } from '@shared/contract'
 import TaskDetail, { type TaskPatch } from '../components/TaskDetail'
+import Constellation from './Constellation'
 import TasksWorld from './TasksWorld'
 import WorldView from './WorldView'
 import type { WorldActions, WorldItem } from './types'
@@ -63,19 +64,23 @@ export default function WorldPage({
   onList,
   tasks,
   onUpdateTask,
-  onOpenNote
+  onOpenNote,
+  onOpenEntity
 }: {
   onFlash: (m: string, undo?: () => void) => void
   onList?: () => void
   tasks: TaskItem[]
   onUpdateTask: (id: string, patch: TaskPatch) => void
   onOpenNote: (path: string) => void
+  onOpenEntity: (id: string) => void
 }): React.JSX.Element {
   const [gl] = useState(webglAvailable)
-  const [scene, setSceneState] = useState<'insights' | 'tasks'>(() =>
-    localStorage.getItem(SCENE_KEY) === 'tasks' ? 'tasks' : 'insights'
-  )
-  const setScene = (s: 'insights' | 'tasks'): void => {
+  type Scene = 'insights' | 'tasks' | 'relations'
+  const [scene, setSceneState] = useState<Scene>(() => {
+    const v = localStorage.getItem(SCENE_KEY)
+    return v === 'tasks' || v === 'relations' ? v : 'insights'
+  })
+  const setScene = (s: Scene): void => {
     setSceneState(s)
     localStorage.setItem(SCENE_KEY, s)
   }
@@ -156,6 +161,8 @@ export default function WorldPage({
       <WorldBoundary key={scene} onList={onList}>
         {scene === 'insights' ? (
           <WorldView items={items} actions={actions} />
+        ) : scene === 'relations' ? (
+          <Constellation onOpenEntity={onOpenEntity} onFlash={onFlash} />
         ) : (
           <TasksWorld
             tasks={tasks}
@@ -172,7 +179,8 @@ export default function WorldPage({
         {(
           [
             ['insights', 'Insights'],
-            ['tasks', 'Tasks']
+            ['tasks', 'Tasks'],
+            ['relations', 'Relationships']
           ] as const
         ).map(([id, label]) => (
           <button
