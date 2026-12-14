@@ -1,7 +1,7 @@
 import { parse as parseYaml } from 'yaml'
 
 export type Priority = 'High' | 'Medium' | 'Low'
-export type TaskStage = 'todo' | 'doing'
+export type TaskStage = 'todo' | 'doing' | 'review' | 'blocked'
 
 export interface ParsedTask {
   /** Inline `^id` marker, or null if not yet assigned. */
@@ -9,12 +9,14 @@ export interface ParsedTask {
   /** 0-based line index in the file. */
   line: number
   checked: boolean
+  /** `[-]`: closed without being done. */
+  canceled: boolean
   description: string
   owner: string
   due: string | null
   priority: Priority | null
   estMinutes: number | null
-  /** Board column for an open task (`| stage:doing`); done is the checkbox. */
+  /** Board column for an open task (`| stage:doing`); done is `[x]`, canceled is `[-]`. */
   stage: TaskStage
   /** An `| @owner` / `| due:` field was typed (so nothing is inferred for it). */
   ownerExplicit: boolean
@@ -71,7 +73,7 @@ export function parseFrontmatter(lines: string[]): Frontmatter | null {
   return null
 }
 
-const TASK_RE = /^(\s*)- \[( |x|X)\] (.*)$/
+const TASK_RE = /^(\s*)- \[( |x|X|-)\] (.*)$/
 const ID_RE = /\s\^([A-Za-z0-9]{4,12})\s*$/
 
 export function parseEstimate(v: string): number | null {
@@ -94,6 +96,21 @@ function normPriority(v: string): Priority | null {
 /** A link back to the insight a task came from: "[Chat · Priya · Nov 14](nm://src/<id>)". */
 export const SOURCE_RE = /\s*\[([^\]]+)\]\(nm:\/\/src\/([0-9a-fA-F-]{8,40})\)/
 
+/** `stage:` values, with the names people would type ("in progress", "in-review"). */
+export function parseStage(v: string): TaskStage {
+  const s = v
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_-]+/g, '')
+  return s === 'doing' || s === 'inprogress' || s === 'progress'
+    ? 'doing'
+    : s === 'review' || s === 'inreview'
+      ? 'review'
+      : s === 'blocked'
+        ? 'blocked'
+        : 'todo'
+}
+
 export function parseTaskLine(line: string, index: number): ParsedTask | null {
   const m = TASK_RE.exec(stripEol(line))
   if (!m) return null
@@ -111,6 +128,7 @@ export function parseTaskLine(line: string, index: number): ParsedTask | null {
     id,
     line: index,
     checked: m[2].toLowerCase() === 'x',
+    canceled: m[2] === '-',
     description: desc.trim(),
     owner: 'Me',
     due: null,
@@ -132,8 +150,7 @@ export function parseTaskLine(line: string, index: number): ParsedTask | null {
       t.due = /^\d{4}-\d{2}-\d{2}$/.test(s.slice(4).trim()) ? s.slice(4).trim() : null
     } else if (/^priority:/i.test(s)) t.priority = normPriority(s.slice(9))
     else if (/^est:/i.test(s)) t.estMinutes = parseEstimate(s.slice(4))
-    else if (/^stage:/i.test(s))
-      t.stage = /^doing|progress$/i.test(s.slice(6).trim()) ? 'doing' : 'todo'
+    else if (/^stage:/i.test(s)) t.stage = parseStage(s.slice(6))
   }
   return t.description ? t : null
 }

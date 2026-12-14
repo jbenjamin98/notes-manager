@@ -88,6 +88,41 @@ describe('vault (real filesystem)', () => {
     return { vault, root, db }
   }
 
+  it('moves a task through every status, writing each one back to its line in the note', async () => {
+    const { vault, root, db } = await setup()
+    const rel = 'notes/2026/2026-11-13-nextmro-sync.md'
+    const file = join(root, ...rel.split('/'))
+    writeFileSync(file, NOTE)
+    await vault.processFile(rel)
+    const row = (): Record<string, unknown> =>
+      db.prepare("SELECT status, stage FROM tasks WHERE id='tabc123'").get() as never
+    const line = (): string =>
+      readFileSync(file, 'utf8')
+        .split('\n')
+        .find((l) => l.includes('^tabc123'))!
+
+    for (const [stage, status, st, box] of [
+      ['doing', 'open', 'doing', '[ ]'],
+      ['review', 'open', 'review', '[ ]'],
+      ['blocked', 'open', 'blocked', '[ ]'],
+      ['canceled', 'canceled', 'todo', '[-]'],
+      ['done', 'completed', 'todo', '[x]'],
+      ['todo', 'open', 'todo', '[ ]']
+    ] as const) {
+      expect(await vault.updateTask('tabc123', { stage })).toBe(true)
+      expect(row()).toEqual({ status, stage: st })
+      expect(line()).toContain(`- ${box} Verify firewall rules`)
+    }
+    expect(line()).not.toContain('stage:')
+    expect(await vault.updateTask('tabc123', { stage: 'canceled', priority: 'Low' })).toBe(true)
+    expect(line()).toContain('priority:Low')
+    // Closed tasks do not count as open or done, but are still listed for the board.
+    expect(vault.status()).toMatchObject({ tasksOpen: 0, tasksDone: 1 })
+    expect(vault.listTasks().find((t) => t.id === 'tabc123')).toMatchObject({
+      status: 'canceled'
+    })
+  })
+
   it('indexes a note, writes back a toggle, and treats its own write as a no-op (no echo loop)', async () => {
     const { vault, root, db } = await setup()
     const rel = 'notes/2026/2026-11-13-nextmro-sync.md'
@@ -362,5 +397,27 @@ describe('task stage and priority fields', () => {
     expect(hi).toContain('- [ ] Other | priority:High ^tstg0002')
     expect(setTaskField(hi, 'tstg0002', 'priority', 'Low')!).toContain('priority:Low')
     expect(setTaskField(src, 'nope', 'priority', 'Low')).toBeNull()
+  })
+})
+
+import { setTaskBox } from './edit'
+import { parseStage } from './parse'
+
+describe('task statuses', () => {
+  const src = '- [ ] Ship it | stage:in review ^tsts0001\n- [-] Dropped idea ^tsts0002\n'
+  it('reads stage names people would type, and the canceled box', () => {
+    expect(parseStage('In Progress')).toBe('doing')
+    expect(parseStage('in-review')).toBe('review')
+    expect(parseStage('Blocked')).toBe('blocked')
+    expect(parseStage('whatever')).toBe('todo')
+    const [a, b] = src.split('\n')
+    expect(parseTaskLine(a, 0)).toMatchObject({ stage: 'review', canceled: false, checked: false })
+    expect(parseTaskLine(b, 1)).toMatchObject({ canceled: true, checked: false })
+  })
+  it('sets the box to open, done or canceled by id', () => {
+    expect(setTaskBox(src, 'tsts0001', 'canceled')).toContain('- [-] Ship it')
+    expect(setTaskBox(src, 'tsts0002', 'open')).toContain('- [ ] Dropped idea')
+    expect(setTaskBox(src, 'tsts0002', 'done')).toContain('- [x] Dropped idea')
+    expect(setTaskBox(src, 'nope', 'done')).toBeNull()
   })
 })

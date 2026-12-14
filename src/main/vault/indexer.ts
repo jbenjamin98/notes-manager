@@ -118,11 +118,12 @@ export function indexNote(db: Db, input: IndexInput): { noteId: string; tasks: n
       if (!t.id) continue
       keep.add(t.id)
       const prev = existing.get(t.id)
-      const status = t.checked ? 'completed' : 'open'
+      const closed = t.checked || t.canceled
+      const status = t.canceled ? 'canceled' : t.checked ? 'completed' : 'open'
       // Ticked while the app was watching: now. Already ticked the first time we see it (old notes, a new
       // install): the note's own date (file times are unreliable: we rewrite files to add task ids),
       // so history does not all look like "this week".
-      const completedAt = t.checked
+      const completedAt = closed
         ? (prev?.completed_at ?? (prev ? new Date().toISOString() : firstSeenDone))
         : null
 

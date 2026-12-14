@@ -462,5 +462,37 @@ CREATE INDEX idx_llm_usage_feature_ts ON llm_usage(feature, ts);
 -- Kanban column for an open task: todo or doing (done is the checkbox).
 ALTER TABLE tasks ADD COLUMN stage TEXT NOT NULL DEFAULT 'todo';
 `
+  },
+  {
+    version: 16,
+    name: 'task-canceled',
+    sql: `
+-- A task can now be closed without being done ([-] in the note): status gains 'canceled'.
+CREATE TABLE tasks_new (
+  id TEXT PRIMARY KEY,
+  note_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+  line_hash TEXT NOT NULL,
+  description TEXT NOT NULL,
+  owner TEXT NOT NULL DEFAULT 'Me',
+  is_mine INTEGER NOT NULL DEFAULT 1,
+  due_date TEXT,
+  priority TEXT CHECK (priority IN ('High','Medium','Low')),
+  est_minutes INTEGER,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','completed','canceled')),
+  assigned_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  completed_at TEXT,
+  auto_owner INTEGER NOT NULL DEFAULT 0,
+  auto_due INTEGER NOT NULL DEFAULT 0,
+  source_id TEXT,
+  source_label TEXT,
+  stage TEXT NOT NULL DEFAULT 'todo'
+);
+INSERT INTO tasks_new (id,note_id,line_hash,description,owner,is_mine,due_date,priority,est_minutes,status,assigned_at,completed_at,auto_owner,auto_due,source_id,source_label,stage)
+  SELECT id,note_id,line_hash,description,owner,is_mine,due_date,priority,est_minutes,status,assigned_at,completed_at,auto_owner,auto_due,source_id,source_label,stage FROM tasks;
+DROP TABLE tasks;
+ALTER TABLE tasks_new RENAME TO tasks;
+CREATE INDEX idx_tasks_status_due ON tasks(status, due_date);
+CREATE INDEX idx_tasks_note ON tasks(note_id);
+`
   }
 ]

@@ -3,21 +3,32 @@ import type { TaskItem } from '@shared/contract'
 import { shortDate, todayIso } from '../format'
 import CategoryIcon, { type CategoryKind } from './CategoryIcon'
 
-type Stage = 'todo' | 'doing' | 'done'
+type Stage = 'todo' | 'doing' | 'review' | 'blocked' | 'done' | 'canceled'
 export type BoardLanes = 'none' | 'priority' | 'project'
 
+/** The main flow, left to right. Blocked and Closed are separate pools, not steps in the flow. */
 const COLUMNS: { stage: Stage; label: string }[] = [
   { stage: 'todo', label: 'To do' },
-  { stage: 'doing', label: 'Doing' },
+  { stage: 'doing', label: 'In progress' },
+  { stage: 'review', label: 'In review' },
   { stage: 'done', label: 'Done' }
 ]
+const STAGE_LABEL: Record<Stage, string> = {
+  todo: 'To do',
+  doing: 'In progress',
+  review: 'In review',
+  blocked: 'Blocked',
+  done: 'Done',
+  canceled: 'Closed (canceled)'
+}
 const PRIORITY_TONE: Record<string, string> = {
   High: 'bg-danger/10 text-danger',
   Medium: 'bg-warn/15 text-warn',
   Low: 'bg-hover text-muted'
 }
 
-const stageOf = (t: TaskItem): Stage => (t.status === 'completed' ? 'done' : t.stage)
+const stageOf = (t: TaskItem): Stage =>
+  t.status === 'completed' ? 'done' : t.status === 'canceled' ? 'canceled' : t.stage
 
 function lanesFor(tasks: TaskItem[], by: BoardLanes): [string, TaskItem[]][] {
   if (by === 'none') return [['', tasks]]
@@ -55,8 +66,7 @@ function Card({
   onUpdate: (id: string, patch: { priority?: TaskItem['priority']; stage?: Stage }) => void
 }): React.JSX.Element {
   const stage = stageOf(task)
-  const overdue = stage !== 'done' && task.due !== null && task.due < today
-  const idx = COLUMNS.findIndex((c) => c.stage === stage)
+  const overdue = stage !== 'done' && stage !== 'canceled' && task.due !== null && task.due < today
   const nextPriority = (): TaskItem['priority'] =>
     task.priority === null
       ? 'High'
@@ -72,7 +82,9 @@ function Card({
       data-testid="board-card"
       className="card-modern cursor-grab space-y-1.5 p-2.5 text-sm active:cursor-grabbing"
     >
-      <div className={stage === 'done' ? 'text-muted line-through' : ''}>{task.description}</div>
+      <div className={stage === 'done' || stage === 'canceled' ? 'text-muted line-through' : ''}>
+        {task.description}
+      </div>
       <div className="flex flex-wrap items-center gap-1.5 text-xs">
         <button
           title="Click to change priority"
@@ -105,22 +117,18 @@ function Card({
         >
           {task.noteTitle}
         </button>
-        <button
-          aria-label="Move left"
-          disabled={idx === 0}
-          onClick={() => onUpdate(task.id, { stage: COLUMNS[idx - 1].stage })}
-          className="rounded px-1 hover:bg-hover disabled:opacity-30"
+        <select
+          aria-label="Status"
+          value={stage}
+          onChange={(e) => onUpdate(task.id, { stage: e.target.value as Stage })}
+          className="rounded border border-line bg-field px-1 py-0.5 text-xs text-fg"
         >
-          ←
-        </button>
-        <button
-          aria-label="Move right"
-          disabled={idx === COLUMNS.length - 1}
-          onClick={() => onUpdate(task.id, { stage: COLUMNS[idx + 1].stage })}
-          className="rounded px-1 hover:bg-hover disabled:opacity-30"
-        >
-          →
-        </button>
+          {(Object.keys(STAGE_LABEL) as Stage[]).map((k) => (
+            <option key={k} value={k}>
+              {STAGE_LABEL[k]}
+            </option>
+          ))}
+        </select>
       </div>
     </li>
   )
@@ -129,6 +137,54 @@ function Card({
 /**
  * Kanban view of your tasks: To do, Doing, Done. Drag a card (or use the arrows) to move it,
  * click its priority to change it, and split the board into lanes by priority or project.
+ */
+/** A drop target that holds cards. */
+function Pool({
+  id,
+  stage,
+  tasks,
+  className,
+  children,
+  over,
+  setOver,
+  onUpdate
+}: {
+  id: string
+  stage: Stage
+  tasks: TaskItem[]
+  className: string
+  children: React.ReactNode
+  over: string | null
+  setOver: (k: string | null) => void
+  onUpdate: (id: string, patch: { stage: Stage }) => void
+}): React.JSX.Element {
+  return (
+    <div
+      data-testid={`board-col-${stage}`}
+      onDragOver={(e) => {
+        e.preventDefault()
+        setOver(id)
+      }}
+      onDragLeave={() => setOver(over === id ? null : over)}
+      onDrop={(e) => {
+        e.preventDefault()
+        setOver(null)
+        const tid = e.dataTransfer.getData('text/task-id')
+        const t = tasks.find((x) => x.id === tid)
+        if (t && stageOf(t) !== stage) onUpdate(tid, { stage })
+      }}
+      className={`${className} ${over === id ? 'border-accent bg-accent-soft' : ''}`}
+    >
+      {children}
+    </div>
+  )
+}
+
+/**
+ * Kanban view of your tasks. The flow is To do, In progress, In review, Done. Blocked tasks sit in
+ * their own pool above the flow and canceled ones in a Closed area below it. Drag a card (or use
+ * its status menu) to move it; the change is written to the task's line in its note. Lanes split
+ * the flow by priority or project.
  */
 export default function TaskBoard({
   tasks,
@@ -145,7 +201,17 @@ export default function TaskBoard({
 }): React.JSX.Element {
   const today = todayIso()
   const [over, setOver] = useState<string | null>(null)
-  const laneList = useMemo(() => lanesFor(tasks, lanes), [tasks, lanes])
+  const [closedOpen, setClosedOpen] = useState(false)
+  const blocked = useMemo(() => tasks.filter((t) => stageOf(t) === 'blocked'), [tasks])
+  const closed = useMemo(() => tasks.filter((t) => stageOf(t) === 'canceled'), [tasks])
+  const flow = useMemo(
+    () => tasks.filter((t) => stageOf(t) !== 'blocked' && stageOf(t) !== 'canceled'),
+    [tasks]
+  )
+  const laneList = useMemo(() => lanesFor(flow, lanes), [flow, lanes])
+  const card = (t: TaskItem, key: string): React.JSX.Element => (
+    <Card key={key} task={t} today={today} onOpenNote={onOpenNote} onUpdate={onUpdate} />
+  )
 
   return (
     <div className="px-2" data-testid="task-board">
@@ -162,6 +228,33 @@ export default function TaskBoard({
           <option value="project">Project / customer</option>
         </select>
       </div>
+
+      <Pool
+        id="blocked"
+        stage="blocked"
+        tasks={tasks}
+        over={over}
+        setOver={setOver}
+        onUpdate={onUpdate}
+        className="mb-4 rounded-xl border border-danger/30 bg-danger/5 p-2 transition-colors"
+      >
+        <h3 className="mb-2 flex items-center px-1 text-xs font-semibold text-danger">
+          Blocked
+          <span className="ml-auto rounded-full bg-danger/10 px-1.5 tabular-nums">
+            {blocked.length}
+          </span>
+        </h3>
+        {blocked.length === 0 ? (
+          <p className="px-1 pb-1 text-xs text-muted">
+            Nothing is stuck. Drop a card here when it is waiting on something.
+          </p>
+        ) : (
+          <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+            {blocked.map((t) => card(t, `blocked:${t.id}`))}
+          </ul>
+        )}
+      </Pool>
+
       {laneList.map(([lane, list]) => (
         <section key={lane || 'all'} className="mb-4">
           {lane && (
@@ -169,29 +262,20 @@ export default function TaskBoard({
               {lane} <span className="tabular-nums">{list.length}</span>
             </h2>
           )}
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-4 gap-3">
             {COLUMNS.map(({ stage, label }) => {
               const cards = list.filter((t) => stageOf(t) === stage)
-              const key = `${lane}|${stage}`
+              const id = `${lane}|${stage}`
               return (
-                <div
+                <Pool
                   key={stage}
-                  data-testid={`board-col-${stage}`}
-                  onDragOver={(e) => {
-                    e.preventDefault()
-                    setOver(key)
-                  }}
-                  onDragLeave={() => setOver((o) => (o === key ? null : o))}
-                  onDrop={(e) => {
-                    e.preventDefault()
-                    setOver(null)
-                    const id = e.dataTransfer.getData('text/task-id')
-                    const t = tasks.find((x) => x.id === id)
-                    if (t && stageOf(t) !== stage) onUpdate(id, { stage })
-                  }}
-                  className={`min-h-24 rounded-xl border p-2 transition-colors ${
-                    over === key ? 'border-accent bg-accent-soft' : 'border-line bg-field/50'
-                  }`}
+                  id={id}
+                  stage={stage}
+                  tasks={tasks}
+                  over={over}
+                  setOver={setOver}
+                  onUpdate={onUpdate}
+                  className="min-h-24 rounded-xl border border-line bg-field/50 p-2 transition-colors"
                 >
                   <h3 className="mb-2 flex items-center px-1 text-xs font-semibold text-muted">
                     {label}
@@ -199,23 +283,43 @@ export default function TaskBoard({
                       {cards.length}
                     </span>
                   </h3>
-                  <ul className="space-y-2">
-                    {cards.map((t) => (
-                      <Card
-                        key={`${key}:${t.id}`}
-                        task={t}
-                        today={today}
-                        onOpenNote={onOpenNote}
-                        onUpdate={onUpdate}
-                      />
-                    ))}
-                  </ul>
-                </div>
+                  <ul className="space-y-2">{cards.map((t) => card(t, `${id}:${t.id}`))}</ul>
+                </Pool>
               )
             })}
           </div>
         </section>
       ))}
+
+      <Pool
+        id="canceled"
+        stage="canceled"
+        tasks={tasks}
+        over={over}
+        setOver={setOver}
+        onUpdate={onUpdate}
+        className="mb-4 rounded-xl border border-line bg-field/30 p-2 transition-colors"
+      >
+        <button
+          aria-expanded={closedOpen}
+          onClick={() => setClosedOpen((v) => !v)}
+          className="flex w-full items-center px-1 text-xs font-semibold text-muted"
+        >
+          <span
+            aria-hidden
+            className={`mr-1.5 transition-transform ${closedOpen ? 'rotate-90' : ''}`}
+          >
+            ▶
+          </span>
+          Closed (canceled)
+          <span className="ml-auto rounded-full bg-hover px-1.5 tabular-nums">{closed.length}</span>
+        </button>
+        {closedOpen && (
+          <ul className="mt-2 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+            {closed.map((t) => card(t, `closed:${t.id}`))}
+          </ul>
+        )}
+      </Pool>
     </div>
   )
 }

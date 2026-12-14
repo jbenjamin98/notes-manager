@@ -15,24 +15,26 @@ import {
 class CheckWidget extends WidgetType {
   constructor(
     private checked: boolean,
-    private at: number
+    private at: number,
+    private canceled = false
   ) {
     super()
   }
   eq(o: CheckWidget): boolean {
-    return o.checked === this.checked && o.at === this.at
+    return o.checked === this.checked && o.at === this.at && o.canceled === this.canceled
   }
   toDOM(view: EditorView): HTMLElement {
     const b = document.createElement('span')
-    b.className = `cm-check${this.checked ? ' cm-check-on' : ''}`
+    b.className = `cm-check${this.checked ? ' cm-check-on' : ''}${this.canceled ? ' cm-check-x' : ''}`
     b.setAttribute('role', 'checkbox')
-    b.setAttribute('aria-checked', String(this.checked))
-    b.textContent = this.checked ? '✓' : ''
+    b.setAttribute('aria-checked', this.canceled ? 'mixed' : String(this.checked))
+    b.title = this.canceled ? 'Canceled. Click to reopen' : ''
+    b.textContent = this.canceled ? '–' : this.checked ? '✓' : ''
     b.onmousedown = (e) => {
       e.preventDefault() // do not move the cursor into the line
       const pos = view.posAtDOM(b)
       const line = view.state.doc.lineAt(pos)
-      const m = /^(\s*- \[)([ xX])(\] )/.exec(line.text)
+      const m = /^(\s*- \[)([ xX-])(\] )/.exec(line.text)
       if (!m) return
       const at = line.from + m[1].length
       view.dispatch({ changes: { from: at, to: at + 1, insert: m[2] === ' ' ? 'x' : ' ' } })
@@ -95,6 +97,7 @@ const lineH = [1, 2, 3].map((n) => Decoration.line({ class: `cm-lp-h${n}` }))
 const lineQuote = Decoration.line({ class: 'cm-lp-quote' })
 const lineCode = Decoration.line({ class: 'cm-lp-codeblock' })
 const lineFence = Decoration.line({ class: 'cm-lp-fence' })
+const lineCanceled = Decoration.line({ class: 'cm-lp-canceled' })
 const lineRule = Decoration.line({ class: 'cm-lp-rule' })
 
 const INLINE: { re: RegExp; open: number; close: number; cls?: string }[] = [
@@ -152,12 +155,13 @@ function build(view: EditorView): DecorationSet {
       if (h) b.push(hide.range(line.from, line.from + h[0].length))
       if (/^> /.test(text)) b.push(hide.range(line.from, line.from + 2))
 
-      const task = /^(\s*)- \[([ xX])\] /.exec(text)
+      const task = /^(\s*)- \[([ xX-])\] /.exec(text)
       if (task) {
+        if (task[2] === '-') b.push(lineCanceled.range(line.from))
         const s = line.from + task[1].length
         b.push(
           Decoration.replace({
-            widget: new CheckWidget(task[2] !== ' ', s)
+            widget: new CheckWidget(task[2] !== ' ' && task[2] !== '-', s, task[2] === '-')
           }).range(s, s + task[0].length - task[1].length - 1)
         )
         // Task fields as chips: "| @Owner | due:… | priority:… | est:…".
@@ -382,6 +386,8 @@ export const livePreviewTheme = EditorView.theme({
     transition: 'background 0.15s, border-color 0.15s, transform 0.12s'
   },
   '.cm-check:hover': { borderColor: 'var(--accent)', transform: 'scale(1.1)' },
+  '.cm-lp-canceled': { textDecoration: 'line-through', color: 'var(--muted)' },
+  '.cm-check-x': { background: 'var(--muted)', borderColor: 'var(--muted)' },
   '.cm-check-on': { background: 'var(--accent)', borderColor: 'var(--accent)' },
   '.cm-chip': {
     borderRadius: '999px',

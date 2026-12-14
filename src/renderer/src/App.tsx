@@ -362,7 +362,10 @@ function App(): React.JSX.Element {
   const updateTask = useCallback(
     async (
       id: string,
-      patch: { priority?: 'High' | 'Medium' | 'Low' | null; stage?: 'todo' | 'doing' | 'done' }
+      patch: {
+        priority?: 'High' | 'Medium' | 'Low' | null
+        stage?: 'todo' | 'doing' | 'review' | 'blocked' | 'done' | 'canceled'
+      }
     ) => {
       const r = await window.api.invoke('tasks:update', { id, ...patch })
       if (!r.ok) flash(r.error.message)

@@ -11,7 +11,7 @@ export function setTaskChecked(content: string, id: string, checked: boolean): s
   for (let i = 0; i < lines.length; i++) {
     const t = parseTaskLine(lines[i], i)
     if (t?.id === id) {
-      const next = lines[i].replace(/^(\s*- \[)( |x|X)(\])/, `$1${checked ? 'x' : ' '}$3`)
+      const next = lines[i].replace(/^(\s*- \[)( |x|X|-)(\])/, `$1${checked ? 'x' : ' '}$3`)
       if (next === lines[i]) return content
       lines[i] = next
       return lines.join('')
@@ -129,6 +129,22 @@ export function setFrontmatterMention(content: string, short: string, full: stri
   if (start >= 0) lines.splice(start, end - start, ...line)
   else lines.splice(fm.endLine, 0, ...line)
   return lines.join('')
+}
+
+/** Set a task's checkbox to open `[ ]`, done `[x]` or canceled `[-]`. Null if the task isn't found. */
+export function setTaskBox(
+  content: string,
+  id: string,
+  box: 'open' | 'done' | 'canceled'
+): string | null {
+  const lines = splitLines(content)
+  const ch = box === 'done' ? 'x' : box === 'canceled' ? '-' : ' '
+  for (let i = 0; i < lines.length; i++) {
+    if (parseTaskLine(lines[i], i)?.id !== id) continue
+    lines[i] = lines[i].replace(/^(\s*- \[)( |x|X|-)(\])/, `$1${ch}$3`)
+    return lines.join('')
+  }
+  return null
 }
 
 /** Set or clear one task's due date. */

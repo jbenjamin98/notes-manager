@@ -9,6 +9,7 @@ import {
   setFrontmatterField,
   setFrontmatterMention,
   setFrontmatterTitle,
+  setTaskBox,
   setTaskChecked,
   setTaskDue,
   setTaskField
@@ -66,8 +67,8 @@ export interface TaskRow {
   due: string | null
   priority: 'High' | 'Medium' | 'Low' | null
   estMinutes: number | null
-  status: 'open' | 'completed'
-  stage: 'todo' | 'doing'
+  status: 'open' | 'completed' | 'canceled'
+  stage: 'todo' | 'doing' | 'review' | 'blocked'
   autoOwner: boolean
   autoDue: boolean
   /** The insight this task came from (to reopen the source), and how to name it. */
@@ -83,8 +84,8 @@ export interface TaskItem {
   due: string | null
   priority: 'High' | 'Medium' | 'Low' | null
   estMinutes: number | null
-  status: 'open' | 'completed'
-  stage: 'todo' | 'doing'
+  status: 'open' | 'completed' | 'canceled'
+  stage: 'todo' | 'doing' | 'review' | 'blocked'
   autoOwner: boolean
   autoDue: boolean
   /** The insight this task came from (to reopen the source), and how to name it. */
@@ -850,26 +851,40 @@ export class Vault {
     return true
   }
 
-  /** Change a task's priority and/or board column, straight in its source file. */
+  /**
+   * Change a task's priority and/or board column, straight in its source file. Columns are
+   * `todo | doing | review | blocked` (the `stage:` field, checkbox open), `done` (`[x]`) and
+   * `canceled` (`[-]`).
+   */
   async updateTask(
     taskId: string,
-    patch: { priority?: 'High' | 'Medium' | 'Low' | null; stage?: 'todo' | 'doing' | 'done' }
+    patch: {
+      priority?: 'High' | 'Medium' | 'Low' | null
+      stage?: 'todo' | 'doing' | 'review' | 'blocked' | 'done' | 'canceled'
+    }
   ): Promise<boolean> {
     const row = this.db
       .prepare(
-        'SELECT n.file_path AS p, t.status AS status FROM tasks t JOIN notes n ON n.id = t.note_id WHERE t.id = ?'
+        'SELECT n.file_path AS p FROM tasks t JOIN notes n ON n.id = t.note_id WHERE t.id = ?'
       )
-      .get(taskId) as { p: string; status: string } | undefined
+      .get(taskId) as { p: string } | undefined
     if (!row) return false
-    if (patch.stage === 'done') return this.setTaskDone(taskId, true)
-    if (patch.stage && row.status === 'completed') await this.setTaskDone(taskId, false)
     await this.serial(row.p, async () => {
       await patchFile(this.abs(row.p), (c) => {
         let out: string | null = c
         if (patch.priority !== undefined)
           out = setTaskField(out, taskId, 'priority', patch.priority)
-        if (out && patch.stage)
-          out = setTaskField(out, taskId, 'stage', patch.stage === 'doing' ? 'doing' : null)
+        const st = patch.stage
+        if (out && st) {
+          out = setTaskBox(
+            out,
+            taskId,
+            st === 'done' ? 'done' : st === 'canceled' ? 'canceled' : 'open'
+          )
+          // Closing clears the column, so reopening later starts from To do.
+          const open = st !== 'done' && st !== 'canceled'
+          if (out) out = setTaskField(out, taskId, 'stage', open && st !== 'todo' ? st : null)
+        }
         return out
       })
     })

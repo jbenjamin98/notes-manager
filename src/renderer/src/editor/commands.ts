@@ -31,7 +31,7 @@ export interface FormatInfo {
   fields: { owner: string | null; due: string | null; priority: string | null; est: string | null }
 }
 
-const TASK = /^(\s*)- \[([ xX])\] (.*)$/
+const TASK = /^(\s*)- \[([ xX-])\] (.*)$/
 const ID = /\s(\^[A-Za-z0-9]{4,12})\s*$/
 
 export interface TaskParts {
@@ -211,7 +211,7 @@ function selectedLines(
   return out
 }
 
-const PREFIX = /^(\s*)(?:#{1,6} |- \[[ xX]\] |[-*] |\d+\. |> )/
+const PREFIX = /^(\s*)(?:#{1,6} |- \[[ xX-]\] |[-*] |\d+\. |> )/
 
 function listPrefix(kind: 'bullet' | 'number' | 'task' | 'quote', n: number): string {
   return kind === 'bullet' ? '- ' : kind === 'number' ? `${n}. ` : kind === 'task' ? '- [ ] ' : '> '

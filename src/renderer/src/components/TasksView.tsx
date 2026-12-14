@@ -184,6 +184,7 @@ function Row({
 }): React.JSX.Element {
   const [burst, setBurst] = useState(0)
   const done = task.status === 'completed'
+  const canceled = task.status === 'canceled'
   const days = daysSince(task.since, today)
   const waitTone =
     days >= 7
@@ -219,8 +220,13 @@ function Row({
         )}
       </span>
       <div className="min-w-0 flex-1">
-        <div className={`task-text truncate text-sm ${done ? 'text-muted line-through' : ''}`}>
+        <div
+          className={`task-text truncate text-sm ${done || canceled ? 'text-muted line-through' : ''}`}
+        >
           {task.description}
+          {canceled && (
+            <span className="ml-2 rounded-full bg-hover px-1.5 text-xs no-underline">Canceled</span>
+          )}
         </div>
         {task.sourceId && task.sourceLabel && (
           <SourceChip
@@ -354,7 +360,10 @@ export default function TasksView({
   onSetDue: (id: string, due: string | null) => void
   onUpdate?: (
     id: string,
-    patch: { priority?: TaskItem['priority']; stage?: 'todo' | 'doing' | 'done' }
+    patch: {
+      priority?: TaskItem['priority']
+      stage?: 'todo' | 'doing' | 'review' | 'blocked' | 'done' | 'canceled'
+    }
   ) => void
   onFlash: (m: string) => void
 }): React.JSX.Element {

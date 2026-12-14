@@ -97,7 +97,7 @@ export function protectedRanges(text: string): [number, number][] {
   add(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g) // email addresses
   add(/\^[A-Za-z0-9]{4,12}\s*$/g) // a task's id marker
   // Task line: only the description (before the first " | ") can be tagged.
-  const task = /^(\s*(?:[-*]|\d+[.)])\s+\[[ xX]\]\s+)/.exec(text)
+  const task = /^(\s*(?:[-*]|\d+[.)])\s+\[[ xX-]\]\s+)/.exec(text)
   const bar = text.search(/\s\|\s/)
   if (task && bar >= 0) out.push([bar, text.length])
   // A fenced-code line.

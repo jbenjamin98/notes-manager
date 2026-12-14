@@ -293,9 +293,9 @@ const TaskRow = z.object({
   due: z.string().nullable(),
   priority: z.enum(['High', 'Medium', 'Low']).nullable(),
   estMinutes: z.number().nullable(),
-  status: z.enum(['open', 'completed']),
-  /** Board column while open (done is the checkbox). */
-  stage: z.enum(['todo', 'doing']).default('todo'),
+  status: z.enum(['open', 'completed', 'canceled']),
+  /** Board column while open (done is [x], canceled is [-]). */
+  stage: z.enum(['todo', 'doing', 'review', 'blocked']).default('todo'),
   /** Owner / due date were detected from the wording, not typed. */
   autoOwner: z.boolean(),
   autoDue: z.boolean(),
@@ -871,7 +871,7 @@ export const contract = {
     input: z.object({
       id: z.string(),
       priority: z.enum(['High', 'Medium', 'Low']).nullable().optional(),
-      stage: z.enum(['todo', 'doing', 'done']).optional()
+      stage: z.enum(['todo', 'doing', 'review', 'blocked', 'done', 'canceled']).optional()
     }),
     output: z.boolean()
   },
