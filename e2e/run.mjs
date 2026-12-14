@@ -349,7 +349,7 @@ async function connect(match) {
         const shot = async (name) => {
           const r = await Promise.race([
             send('Page.captureScreenshot', { format: 'png' }),
-            sleep(6000).then(() => null)
+            sleep(Number(process.env.NM_SHOT_MS || 6000)).then(() => null)
           ])
           if (r?.result?.data) writeFileSync(join(OUT, name), Buffer.from(r.result.data, 'base64'))
           else console.log('NOTE screenshot skipped (window hidden):', name)
