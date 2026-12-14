@@ -1,6 +1,15 @@
 import { useMemo, useRef, useState } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
-import { AdditiveBlending, Color, DoubleSide, type Group } from 'three'
+import {
+  AdditiveBlending,
+  BufferGeometry,
+  Color,
+  DoubleSide,
+  Float32BufferAttribute,
+  type Group,
+  type Mesh,
+  type ShaderMaterial
+} from 'three'
 import Avatar from './Avatar'
 import { labelTexture } from './cardTexture'
 import { CameraStart } from './common'
@@ -23,62 +32,128 @@ uniform float uTime;
 uniform vec3 uColor;
 uniform vec2 uTiles;
 void main() {
-  vec2 g = fract(vUv * uTiles);
-  float line = 1.0 - smoothstep(0.0, 0.07, min(min(g.x, 1.0 - g.x), min(g.y, 1.0 - g.y)));
-  float flow = sin(vUv.x * uTiles.x * 0.4 - uTime * 1.4) * 0.5 + 0.5;
-  float edge = smoothstep(0.0, 0.18, vUv.y) * smoothstep(1.0, 0.82, vUv.y);
-  vec3 a = vec3(0.24, 1.0, 0.69);
-  vec3 b = vec3(0.45, 0.55, 1.0);
-  vec3 col = mix(mix(a, b, vUv.x * 0.5 + 0.2 * sin(uTime * 0.3)), uColor, 0.35);
-  float alpha = (0.28 + 0.22 * flow) * edge + line * 0.5 * edge;
-  gl_FragColor = vec4(col * (0.9 + line * 1.2), alpha);
+  float along = vUv.x * uTiles.x;
+  // Soft ribbons of light that slide along the path, a little different across its width.
+  float f1 = sin(along * 0.45 - uTime * 1.5 + sin(vUv.y * 7.0 + uTime * 0.4) * 1.6) * 0.5 + 0.5;
+  float f2 = sin(along * 1.1 - uTime * 2.3 + vUv.y * 11.0) * 0.5 + 0.5;
+  float f3 = sin(along * 0.17 + uTime * 0.5) * 0.5 + 0.5;
+  float edge = smoothstep(0.0, 0.4, vUv.y) * smoothstep(1.0, 0.6, vUv.y);
+  float core = exp(-pow((vUv.y - 0.5) * 3.2, 2.0));
+  vec3 a = vec3(0.20, 1.0, 0.65);
+  vec3 b = vec3(0.35, 0.60, 1.0);
+  vec3 c = vec3(0.78, 0.40, 1.0);
+  vec3 col = mix(mix(a, b, f3), c, smoothstep(0.55, 1.0, f2) * 0.5);
+  col = mix(col, uColor, 0.28);
+  // A faint tile seam, like a museum floor under the light.
+  vec2 g = fract(vec2(along / 1.6, vUv.y * uTiles.y));
+  float seam = 1.0 - smoothstep(0.0, 0.05, min(min(g.x, 1.0 - g.x), min(g.y, 1.0 - g.y)));
+  float alpha = edge * (0.14 + 0.5 * f1 * (0.5 + 0.5 * f2) + core * 0.35) + seam * 0.1 * edge;
+  gl_FragColor = vec4(col * (0.9 + core * 0.9), alpha);
 }`
 
-/** A strip of glowing aurora to walk on: tiled like a museum floor, with light drifting along it. */
-function GlowStrip({
+/** The path wanders gently side to side as it goes through time. */
+const pathZ = (x: number): number => Math.sin(x * 0.045) * 5 + Math.sin(x * 0.11 + 1) * 1.5
+
+function glowMaterial(color: string, length: number, width: number): React.JSX.Element {
+  return (
+    <shaderMaterial
+      vertexShader={GLOW_VERT}
+      fragmentShader={GLOW_FRAG}
+      uniforms={{
+        uTime: { value: 0 },
+        uColor: { value: new Color(color) },
+        uTiles: { value: [Math.max(1, length / 1.1), Math.max(1, width / 1.1)] }
+      }}
+      transparent
+      depthWrite={false}
+      blending={AdditiveBlending}
+      side={DoubleSide}
+      toneMapped={false}
+    />
+  )
+}
+
+function useGlowTime(root: React.RefObject<Mesh | null>): void {
+  useFrame(({ clock }) => {
+    const m = root.current?.material as ShaderMaterial | undefined
+    if (m?.uniforms?.uTime) m.uniforms.uTime.value = clock.elapsedTime
+  })
+}
+
+/** The main walkway: a flowing ribbon of aurora light that curves through time. */
+function FlowRibbon({
   from,
-  length,
-  width,
-  z = 0,
-  alongZ = false,
-  dir = 1,
-  color = '#ffffff'
+  to,
+  width
 }: {
   from: number
+  to: number
+  width: number
+}): React.JSX.Element {
+  const ref = useRef<Mesh>(null)
+  useGlowTime(ref)
+  const geo = useMemo(() => {
+    const n = Math.max(2, Math.ceil((to - from) / 1.2))
+    const pos: number[] = []
+    const uv: number[] = []
+    const idx: number[] = []
+    for (let i = 0; i <= n; i++) {
+      const x = from + ((to - from) * i) / n
+      const z = pathZ(x)
+      // Perpendicular to the path (it only slopes gently).
+      const dz = pathZ(x + 0.5) - pathZ(x - 0.5)
+      const nz = 1 / Math.hypot(1, dz)
+      const nx = -dz * nz
+      pos.push(
+        x - nx * (width / 2),
+        0.02,
+        z - nz * (width / 2),
+        x + nx * (width / 2),
+        0.02,
+        z + nz * (width / 2)
+      )
+      uv.push(i / n, 0, i / n, 1)
+      if (i < n) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2)
+    }
+    const g = new BufferGeometry()
+    g.setAttribute('position', new Float32BufferAttribute(pos, 3))
+    g.setAttribute('uv', new Float32BufferAttribute(uv, 2))
+    g.setIndex(idx)
+    return g
+  }, [from, to, width])
+  return (
+    <mesh ref={ref} geometry={geo}>
+      {glowMaterial('#ffffff', to - from, width)}
+    </mesh>
+  )
+}
+
+/** An offshoot: a short strip of coloured light leaving the main path sideways. */
+function GlowStrip({
+  x,
+  z,
+  length,
+  width,
+  dir,
+  color
+}: {
+  x: number
+  z: number
   length: number
   width: number
-  z?: number
-  alongZ?: boolean
-  dir?: number
-  color?: string
+  dir: number
+  color: string
 }): React.JSX.Element {
-  const uniforms = useMemo(
-    () => ({
-      uTime: { value: 0 },
-      uColor: { value: new Color(color) },
-      uTiles: { value: [Math.max(1, length / 1.1), Math.max(1, width / 1.1)] as [number, number] }
-    }),
-    [color, length, width]
-  )
-  useFrame(({ clock }) => {
-    uniforms.uTime.value = clock.elapsedTime
-  })
+  const ref = useRef<Mesh>(null)
+  useGlowTime(ref)
   return (
     <mesh
-      rotation={[-Math.PI / 2, 0, alongZ ? Math.PI / 2 : 0]}
-      position={alongZ ? [from, 0.02, z + (dir * length) / 2] : [from + length / 2, 0.02, z]}
+      ref={ref}
+      rotation={[-Math.PI / 2, 0, Math.PI / 2]}
+      position={[x, 0.03, z + (dir * length) / 2]}
     >
       <planeGeometry args={[length, width]} />
-      <shaderMaterial
-        vertexShader={GLOW_VERT}
-        fragmentShader={GLOW_FRAG}
-        uniforms={uniforms}
-        transparent
-        depthWrite={false}
-        blending={AdditiveBlending}
-        side={DoubleSide}
-        toneMapped={false}
-      />
+      {glowMaterial(color, length, width)}
     </mesh>
   )
 }
@@ -242,8 +317,9 @@ export default function TimelineScene({
     m.walk += ((moving ? 1 : 0) - m.walk) * (1 - Math.exp(-8 * dt))
     m.run += ((running ? 1 : 0) - m.run) * (1 - Math.exp(-6 * dt))
     if (body.current) {
-      body.current.position.set(s.x, 0, 0)
-      body.current.rotation.y = s.heading
+      body.current.position.set(s.x, 0, pathZ(s.x))
+      body.current.rotation.y =
+        s.heading - (moving ? Math.sign(dx) : 0) * (pathZ(s.x + 0.5) - pathZ(s.x - 0.5))
     }
     // The camera rides along beside the avatar.
     const c = controls as unknown as {
@@ -252,8 +328,12 @@ export default function TimelineScene({
     if (c) {
       const prev = c.target.x
       const nx = prev + (s.x - prev) * (1 - Math.exp(-4 * dt))
+      const tz = (c.target as unknown as { z: number }).z
+      const nz = tz + (pathZ(s.x) - tz) * (1 - Math.exp(-4 * dt))
       camera.position.x += nx - prev
+      camera.position.z += nz - tz
       c.target.x = nx
+      ;(c.target as unknown as { z: number }).z = nz
     }
   })
 
@@ -277,15 +357,20 @@ export default function TimelineScene({
         <meshStandardMaterial color="#070a18" roughness={1} />
       </mesh>
       {/* the walkway through time */}
-      <GlowStrip from={-4} length={L + 8} width={3.4} />
-      <Tag text="The beginning" position={[0, 0.5, 2.6]} />
-      <Tag text="Today" position={[todayX, 0.5, 2.6]} color="#ffe9b0" />
+      <FlowRibbon from={-4} to={L + 4} width={3.6} />
+      <Tag text="The beginning" position={[0, 0.5, pathZ(0) + 2.6]} />
+      <Tag text="Today" position={[todayX, 0.5, pathZ(todayX) + 2.6]} color="#ffe9b0" />
       {/* months, with offshoots for each kind of thing made */}
       {months.map((mo) => {
         const kinds = KINDS.filter((kd) => mo.list.some((e) => e.kind === kd))
         return (
           <group key={mo.key}>
-            <Tag text={mo.label} position={[mo.x, 0.5, -2.4]} width={2.6} color="#9fb4ff" />
+            <Tag
+              text={mo.label}
+              position={[mo.x, 0.5, pathZ(mo.x) - 2.4]}
+              width={2.6}
+              color="#9fb4ff"
+            />
             {kinds.map((kd, idx) => {
               const list = mo.list.filter((e) => e.kind === kd)
               const shown = list.slice(0, 8)
@@ -295,11 +380,10 @@ export default function TimelineScene({
               return (
                 <group key={kd}>
                   <GlowStrip
-                    from={bx}
-                    z={dir * 1.7}
+                    x={bx}
+                    z={pathZ(bx) + dir * 1.7}
                     length={len}
                     width={1.0}
-                    alongZ
                     dir={dir}
                     color={KIND[kd].color}
                   />
@@ -307,7 +391,7 @@ export default function TimelineScene({
                     <Thing
                       key={e.id}
                       event={e}
-                      position={[bx, 0, dir * (2.4 + i * 1.05)]}
+                      position={[bx, 0, pathZ(bx) + dir * (2.4 + i * 1.05)]}
                       picked={picked === e.id}
                       onPick={() => onPick(e)}
                     />
@@ -315,7 +399,7 @@ export default function TimelineScene({
                   {list.length > shown.length && (
                     <Tag
                       text={`+${list.length - shown.length}`}
-                      position={[bx, 0.5, dir * (2.4 + shown.length * 1.05)]}
+                      position={[bx, 0.5, pathZ(bx) + dir * (2.4 + shown.length * 1.05)]}
                       width={1.2}
                       color={KIND[kd].color}
                     />

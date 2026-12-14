@@ -15,7 +15,7 @@ import { Aurora, Letters, Podium, TimelineDiorama } from './props'
 import QuestBoard, { BOARD_LIFT } from './QuestBoard'
 import type { SceneId, WorldItem } from './types'
 
-const BOARD_SCALE = 0.55
+const BOARD_SCALE = 0.3
 const STARS_Y = 17
 
 /** Named camera spots the page offers as buttons. */
@@ -82,7 +82,7 @@ export default function IslandScene({
     return {
       island: goalOf([0, 10, 22], [0, 7, 0]),
       board: {
-        pos: new Vector3(bx, by + 0.2, bz).addScaledVector(out, 5.4),
+        pos: new Vector3(bx, by + 0.1, bz).addScaledVector(out, 3.4),
         target: new Vector3(bx, by, bz)
       },
       mailbox: goalOf([mx + 3.2, my + 2.6, mz + 5.2], [mx, my + 1.2, mz]),
@@ -130,7 +130,7 @@ export default function IslandScene({
       <fog attach="fog" args={['#04050d', 60, 150]} />
       <ambientLight intensity={0.55} color="#8aa0ff" />
       <directionalLight position={[8, 14, 9]} intensity={1.3} color="#d6dcff" />
-      <Aurora position={[0, 34, -55]} onClick={() => onScene('timeline')} />
+      <Aurora position={[0, 24, -70]} onClick={() => onScene('timeline')} />
       <ConstellationField state={stars} position={[0, STARS_Y, 0]} scale={1.35} />
       <Island onGround={setGround} />
       {ground && layout && (
