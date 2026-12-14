@@ -5,6 +5,7 @@ import { sha256 } from './ids'
 import { extractEntities } from '../entities/extract'
 import { inferDue, type PersonIndex } from '../entities/infer'
 import type { Matcher } from '../entities/registry'
+import { addEvent, type TaskFieldsSnap } from './taskstore'
 import { pruneOrphans, replaceNoteEntities } from '../entities/store'
 
 export interface IndexInput {
@@ -16,6 +17,8 @@ export interface IndexInput {
   matcher: Matcher
   /** Known people, for inferring who a task is for from its wording. */
   people: PersonIndex
+  /** Saved fields by task id, for tasks seen for the first time (a rebuilt index). */
+  restore?: Record<string, TaskFieldsSnap>
 }
 
 const DATE_RE = /^(\d{4}-\d{2}-\d{2})/
@@ -52,7 +55,10 @@ export function noteIdPath(db: Db, noteId: string): string | null {
  * Replace everything derived from one file, atomically. Content must already
  * carry identity (frontmatter id + task ids) — see ensureIdentity.
  */
-export function indexNote(db: Db, input: IndexInput): { noteId: string; tasks: number } {
+export function indexNote(
+  db: Db,
+  input: IndexInput
+): { noteId: string; tasks: number; strip: string[] } {
   const { relPath, content, mtimeMs, size, meAliases } = input
   const parsed = parseNote(content)
   const fm = parsed.frontmatter?.data ?? {}
@@ -68,6 +74,7 @@ export function indexNote(db: Db, input: IndexInput): { noteId: string; tasks: n
   const mine = new Set(['me', ...meAliases.map((a) => a.toLowerCase())])
 
   const keep = new Set<string>()
+  const strip: string[] = []
   const noteDateIso = noteDate(relPath, fm, mtimeMs)
   db.exec('BEGIN')
   try {
@@ -102,6 +109,18 @@ export function indexNote(db: Db, input: IndexInput): { noteId: string; tasks: n
         }[]
       ).map((r) => [r.id, r])
     )
+    type Row = {
+      owner: string
+      due_date: string | null
+      priority: string | null
+      est_minutes: number | null
+      stage: string
+      auto_due: number
+      status: string
+    }
+    const getRow = db.prepare(
+      'SELECT owner,due_date,priority,est_minutes,stage,auto_due,status FROM tasks WHERE id = ?'
+    )
     const upsert = db.prepare(
       `INSERT INTO tasks (id,note_id,line_hash,description,owner,is_mine,due_date,priority,est_minutes,status,completed_at,auto_owner,auto_due,source_id,source_label,stage)
        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
@@ -127,15 +146,37 @@ export function indexNote(db: Db, input: IndexInput): { noteId: string; tasks: n
         ? (prev?.completed_at ?? (prev ? new Date().toISOString() : firstSeenDone))
         : null
 
-      // Plain wording is enough for the date: "... by Tuesday" needs no due:.
-      // Explicit fields always win; relative dates resolve against when the note was written
-      // (inbox files are dated the 1st of the month, so those use today).
-      const owner = t.owner
-      let due = t.due
-      const autoOwner = 0
-      let autoDue = 0
-      // Wording never changes the owner: "Remind Sarah to..." is your task about Sarah (linked below).
-      if (!t.dueExplicit) {
+      // The table owns owner/due/priority/estimate/column. A line that still carries `| fields`
+      // (typed by hand, added by quick-add, or from before tasks had a table) is imported once and
+      // then stripped from the note. A task we have no row for is restored from the snapshot.
+      const row = getRow.get(t.id) as Row | undefined
+      const snap = row ? undefined : input.restore?.[t.id]
+      const base: Row | TaskFieldsSnap | undefined = row ?? snap
+      const has = (f: string): boolean => t.fields.includes(f)
+      const owner = has('owner') ? t.owner : (base?.owner ?? t.owner)
+      let due: string | null = has('due')
+        ? t.due
+        : base
+          ? 'due_date' in base
+            ? base.due_date
+            : base.due
+          : t.due
+      const priority = has('priority') ? t.priority : base ? base.priority : t.priority
+      const est = has('est')
+        ? t.estMinutes
+        : base
+          ? 'est_minutes' in base
+            ? base.est_minutes
+            : base.est
+          : t.estMinutes
+      let stage = has('stage') ? t.stage : (base?.stage ?? t.stage)
+      if (closed) stage = 'todo'
+      else if (row && row.status !== 'open' && !has('stage')) stage = 'todo' // reopened by ticking the box
+      let autoDue = base ? ('auto_due' in base ? row!.auto_due : snap!.autoDue ? 1 : 0) : 0
+      if (has('due')) autoDue = 0
+      // Plain wording is enough for the date on a brand new task: "... by Tuesday" needs no due:.
+      // It is worked out once; later edits to the date are the user's.
+      if (!base && !t.dueExplicit) {
         const ref = relPath.startsWith('inbox/') ? new Date() : new Date(`${noteDateIso}T12:00:00`)
         const d = inferDue(t.description, ref)
         if (d) {
@@ -146,21 +187,24 @@ export function indexNote(db: Db, input: IndexInput): { noteId: string; tasks: n
       upsert.run(
         t.id,
         noteId,
-        sha256(`${t.description}|${owner}|${due}|${t.priority}|${t.stage}`),
+        sha256(`${t.description}|${owner}|${due}|${priority}|${stage}`),
         t.description,
         owner,
         mine.has(owner.toLowerCase()) ? 1 : 0,
         due,
-        t.priority,
-        t.estMinutes,
+        priority,
+        est,
         status,
         completedAt,
-        autoOwner,
+        0,
         autoDue,
         t.sourceId,
         t.sourceLabel,
-        t.stage
+        stage
       )
+      if (!row) addEvent(db, t.id, 'created', relPath)
+      else if (row.status !== status) addEvent(db, t.id, 'status', `${row.status} → ${status}`)
+      if (t.fields.length) strip.push(t.id)
     }
     for (const id of existing.keys()) {
       if (!keep.has(id)) db.prepare('DELETE FROM tasks WHERE id = ?').run(id)
@@ -189,7 +233,7 @@ export function indexNote(db: Db, input: IndexInput): { noteId: string; tasks: n
     db.exec('ROLLBACK')
     throw err
   }
-  return { noteId, tasks: keep.size }
+  return { noteId, tasks: keep.size, strip }
 }
 
 export function removeFromIndex(db: Db, relPath: string): void {

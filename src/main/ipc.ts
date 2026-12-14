@@ -211,7 +211,10 @@ export function registerIpc(ctx: Ctx): void {
       }
     },
     'tasks:set-due': ({ id, due }) => vault().setTaskDue(id, due),
-    'tasks:update': ({ id, priority, stage }) => vault().updateTask(id, { priority, stage }),
+    'tasks:update': ({ id, ...patch }) => vault().updateTask(id, patch),
+    'tasks:detail': ({ id }) => vault().taskDetail(id),
+    'tasks:comment-add': ({ id, body }) => vault().addTaskComment(id, body),
+    'tasks:comment-delete': ({ commentId }) => vault().deleteTaskComment(commentId),
     'entities:list': () => vault().listEntities(),
     'entities:vocabulary': () => vault().vocabulary() as never,
     'tags:vocabulary': () => vault().tagVocabulary(getSettings().autoTag.topics ?? []) as never,

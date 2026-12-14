@@ -177,6 +177,42 @@ export function setTaskField(
   return null
 }
 
+/**
+ * Remove the `| owner | due | ...` fields from the task lines with these ids (all task lines when
+ * `ids` is omitted). The database holds those values; the line keeps the checkbox, the wording
+ * (and its source link) and the `^id`. Returns the content unchanged when nothing has fields.
+ */
+export function stripTaskFields(content: string, ids?: Set<string>): string {
+  const lines = splitLines(content)
+  let changed = false
+  for (let i = 0; i < lines.length; i++) {
+    const t = parseTaskLine(lines[i], i)
+    if (!t?.id || !t.fields.length || (ids && !ids.has(t.id))) continue
+    const m = /^(.*?)(\r\n|\n|\r)?$/s.exec(lines[i])!
+    const body = m[1].replace(/\s\^[A-Za-z0-9]{4,12}\s*$/, '')
+    const desc = body.split(/\s+\|\s+/)[0]
+    lines[i] = `${desc} ^${t.id}${m[2] ?? ''}`
+    changed = true
+  }
+  return changed ? lines.join('') : content
+}
+
+/** Replace a task's wording (keeps the checkbox, any fields and the ^id). Null if not found. */
+export function setTaskDescription(content: string, id: string, text: string): string | null {
+  const clean = text.replace(/\s+/g, ' ').trim()
+  if (!clean) return null
+  const lines = splitLines(content)
+  for (let i = 0; i < lines.length; i++) {
+    if (parseTaskLine(lines[i], i)?.id !== id) continue
+    const m = /^(\s*- \[[ xX-]\] )(.*?)(\r\n|\n|\r)?$/s.exec(lines[i])!
+    const body = m[2].replace(/\s\^[A-Za-z0-9]{4,12}\s*$/, '')
+    const [, ...fields] = body.split(/\s+\|\s+/)
+    lines[i] = `${m[1]}${[clean, ...fields].join(' | ')} ^${id}${m[3] ?? ''}`
+    return lines.join('')
+  }
+  return null
+}
+
 /** Append a line to the end of the file, making sure the previous content ends with a newline. */
 export function appendLine(content: string, line: string): string {
   const eol = eolOf(content)

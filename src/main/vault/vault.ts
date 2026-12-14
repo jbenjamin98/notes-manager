@@ -11,11 +11,24 @@ import {
   setFrontmatterTitle,
   setTaskBox,
   setTaskChecked,
-  setTaskDue,
-  setTaskField
+  setTaskDescription,
+  stripTaskFields
 } from './edit'
 import { atomicWrite, patchFile, readText, TMP_SUFFIX } from './fsio'
 import { sha256, ulid } from './ids'
+import {
+  addComment,
+  addEvent,
+  commentCounts,
+  commentsFor,
+  deleteComment,
+  eventsFor,
+  exportSnapshot,
+  parseSnapshot,
+  pruneLog,
+  restoreLog,
+  type TaskFieldsSnap
+} from './taskstore'
 import { indexNote, noteIdPath, removeFromIndex, taskOwnerElsewhere } from './indexer'
 import { notePath, renderTemplate, type NewNote } from './templates'
 import {
@@ -77,6 +90,8 @@ export interface TaskRow {
 }
 
 export interface TaskItem {
+  /** How many comments it has. */
+  comments?: number
   id: string
   description: string
   owner: string
@@ -110,6 +125,7 @@ export interface VaultStatus {
   tasksDone: number
 }
 
+const TASKS_SNAPSHOT_REL = 'system/tasks.json'
 const SCAN_DIRS = ['notes', 'inbox']
 const WATCH_DIRS = [...SCAN_DIRS, 'system']
 const SUBDIRS = ['notes', 'inbox', 'attachments', 'system']
@@ -129,6 +145,9 @@ export class Vault {
   private registry: Registry = emptyRegistry()
   private registryVersion = 0
   private lastRegistryHash = ''
+  /** Task fields from system/tasks.json, used when a task is first seen after the index was rebuilt. */
+  private taskSnap: Record<string, TaskFieldsSnap> = {}
+  private snapTimer: NodeJS.Timeout | null = null
   private matcherCache: { key: string; matcher: Matcher; people: PersonIndex } | null = null
 
   constructor(
@@ -146,6 +165,7 @@ export class Vault {
   async init(): Promise<void> {
     for (const d of SUBDIRS) await fs.mkdir(join(this.root, d), { recursive: true })
     await this.loadRegistry()
+    await this.loadTaskSnapshot()
     await this.reconcile()
     await this.startWatching()
   }
@@ -153,6 +173,11 @@ export class Vault {
   async close(): Promise<void> {
     for (const t of this.timers.values()) clearTimeout(t)
     this.timers.clear()
+    if (this.snapTimer) {
+      clearTimeout(this.snapTimer)
+      this.snapTimer = null
+      await this.writeTaskSnapshot().catch(() => undefined)
+    }
     await this.watcher?.close()
     this.watcher = null
   }
@@ -199,16 +224,27 @@ export class Vault {
     // Normalise identity (note id + unique task ids). Written back at most once.
     const fix = this.identityFix(rel, content)
     if (fix(content) !== content) content = (await patchFile(abs, fix)).content
-    const st = await fs.stat(abs)
-    indexNote(this.db, {
-      relPath: rel,
-      content,
-      mtimeMs: st.mtimeMs,
-      size: st.size,
-      meAliases: this.meAliases(),
-      matcher: this.matcher(),
-      people: this.tagging().people
-    })
+    const run = async (text: string): Promise<{ strip: string[] }> => {
+      const st = await fs.stat(abs)
+      return indexNote(this.db, {
+        relPath: rel,
+        content: text,
+        mtimeMs: st.mtimeMs,
+        size: st.size,
+        meAliases: this.meAliases(),
+        matcher: this.matcher(),
+        people: this.tagging().people,
+        restore: this.taskSnap
+      })
+    }
+    const { strip } = await run(content)
+    if (strip.length) {
+      // Fields typed on a line are now in the task table: leave the line as checkbox + wording + id.
+      const ids = new Set(strip)
+      content = (await patchFile(abs, (c) => stripTaskFields(c, ids))).content
+      await run(content)
+    }
+    this.tasksDirty()
     this.onChanged([rel])
     return 'indexed'
   }
@@ -570,6 +606,7 @@ export class Vault {
         removed++
       }
     }
+    pruneLog(this.db)
     return { indexed, removed }
   }
 
@@ -821,10 +858,12 @@ export class Vault {
       autoDue: number
     })[]
     const matcher = this.matcher()
+    const counts = commentCounts(this.db)
     return rows
       .filter((r) => !CONFLICT_RE.test(r.notePath))
       .map((r) => ({
         ...r,
+        comments: counts.get(r.id) ?? 0,
         isMine: !!r.isMine,
         autoOwner: !!r.autoOwner,
         autoDue: !!r.autoDue,
@@ -836,60 +875,152 @@ export class Vault {
       }))
   }
 
-  /** Change (or clear) one task's due date, straight in its source file. */
-  async setTaskDue(taskId: string, due: string | null): Promise<boolean> {
+  // ------------------------------------------------------------- task table
+
+  private async loadTaskSnapshot(): Promise<void> {
+    try {
+      const snap = parseSnapshot(await readText(this.abs(TASKS_SNAPSHOT_REL)))
+      if (!snap) return
+      this.taskSnap = snap.tasks
+      restoreLog(this.db, snap)
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') console.error('[vault] tasks.json', err)
+    }
+  }
+
+  private async writeTaskSnapshot(): Promise<void> {
+    const snap = exportSnapshot(this.db)
+    this.taskSnap = snap.tasks
+    await atomicWrite(this.abs(TASKS_SNAPSHOT_REL), JSON.stringify(snap))
+  }
+
+  /** Task data changed: save system/tasks.json soon (it is what rebuilds the table after a reindex). */
+  private tasksDirty(): void {
+    if (this.snapTimer) return
+    this.snapTimer = setTimeout(() => {
+      this.snapTimer = null
+      this.writeTaskSnapshot().catch((e) => console.error('[vault] tasks snapshot', e))
+    }, 2000)
+    this.snapTimer.unref?.()
+  }
+
+  private taskPath(taskId: string): string | null {
     const row = this.db
       .prepare(
         'SELECT n.file_path AS p FROM tasks t JOIN notes n ON n.id = t.note_id WHERE t.id = ?'
       )
       .get(taskId) as { p: string } | undefined
-    if (!row) return false
-    await this.serial(row.p, async () => {
-      await patchFile(this.abs(row.p), (c) => setTaskDue(c, taskId, due))
-    })
-    await this.processFile(row.p)
-    return true
+    return row?.p ?? null
+  }
+
+  /** Change (or clear) one task's due date. */
+  async setTaskDue(taskId: string, due: string | null): Promise<boolean> {
+    return this.updateTask(taskId, { due })
   }
 
   /**
-   * Change a task's priority and/or board column, straight in its source file. Columns are
-   * `todo | doing | review | blocked` (the `stage:` field, checkbox open), `done` (`[x]`) and
-   * `canceled` (`[-]`).
+   * Change a task. Owner, due date, priority and board column live in the task table (the note
+   * line is not touched); the checkbox (done / canceled / reopened) and the wording are written
+   * to the note, and the table follows from re-reading it. Columns are `todo | doing | review |
+   * blocked` (open), `done` (`[x]`) and `canceled` (`[-]`).
    */
   async updateTask(
     taskId: string,
     patch: {
       priority?: 'High' | 'Medium' | 'Low' | null
       stage?: 'todo' | 'doing' | 'review' | 'blocked' | 'done' | 'canceled'
+      due?: string | null
+      owner?: string
+      description?: string
     }
   ): Promise<boolean> {
-    const row = this.db
-      .prepare(
-        'SELECT n.file_path AS p FROM tasks t JOIN notes n ON n.id = t.note_id WHERE t.id = ?'
-      )
-      .get(taskId) as { p: string } | undefined
-    if (!row) return false
-    await this.serial(row.p, async () => {
-      await patchFile(this.abs(row.p), (c) => {
-        let out: string | null = c
-        if (patch.priority !== undefined)
-          out = setTaskField(out, taskId, 'priority', patch.priority)
-        const st = patch.stage
-        if (out && st) {
-          out = setTaskBox(
-            out,
-            taskId,
-            st === 'done' ? 'done' : st === 'canceled' ? 'canceled' : 'open'
-          )
-          // Closing clears the column, so reopening later starts from To do.
-          const open = st !== 'done' && st !== 'canceled'
-          if (out) out = setTaskField(out, taskId, 'stage', open && st !== 'todo' ? st : null)
-        }
-        return out
+    const rel = this.taskPath(taskId)
+    if (!rel) return false
+    const cur = this.db
+      .prepare('SELECT status, stage, priority, due_date, owner FROM tasks WHERE id = ?')
+      .get(taskId) as unknown as {
+      status: string
+      stage: string
+      priority: string | null
+      due_date: string | null
+      owner: string
+    }
+    const st = patch.stage
+    const wantBox = st
+      ? st === 'done'
+        ? 'completed'
+        : st === 'canceled'
+          ? 'canceled'
+          : 'open'
+      : null
+    if ((wantBox && wantBox !== cur.status) || patch.description) {
+      await this.serial(rel, async () => {
+        await patchFile(this.abs(rel), (c) => {
+          let out: string | null = c
+          if (wantBox && wantBox !== cur.status)
+            out = setTaskBox(
+              out,
+              taskId,
+              st === 'done' ? 'done' : st === 'canceled' ? 'canceled' : 'open'
+            )
+          if (out && patch.description) out = setTaskDescription(out, taskId, patch.description)
+          return out
+        })
       })
-    })
-    await this.processFile(row.p)
+      await this.processFile(rel)
+    }
+    if (patch.priority !== undefined && patch.priority !== cur.priority) {
+      this.db.prepare('UPDATE tasks SET priority = ? WHERE id = ?').run(patch.priority, taskId)
+      addEvent(
+        this.db,
+        taskId,
+        'priority',
+        `${cur.priority ?? 'none'} → ${patch.priority ?? 'none'}`
+      )
+    }
+    if (patch.due !== undefined && patch.due !== cur.due_date) {
+      this.db
+        .prepare('UPDATE tasks SET due_date = ?, auto_due = 0 WHERE id = ?')
+        .run(patch.due, taskId)
+      addEvent(this.db, taskId, 'due', `${cur.due_date ?? 'none'} → ${patch.due ?? 'none'}`)
+    }
+    if (patch.owner !== undefined && patch.owner.trim() && patch.owner.trim() !== cur.owner) {
+      const o = patch.owner.trim()
+      const mine = new Set(['me', ...this.meAliases().map((a) => a.toLowerCase())])
+      this.db
+        .prepare('UPDATE tasks SET owner = ?, is_mine = ? WHERE id = ?')
+        .run(o, mine.has(o.toLowerCase()) ? 1 : 0, taskId)
+      addEvent(this.db, taskId, 'owner', `${cur.owner} → ${o}`)
+    }
+    if (st && st !== 'done' && st !== 'canceled') {
+      const prevStage = cur.status === 'open' ? cur.stage : 'todo'
+      this.db.prepare('UPDATE tasks SET stage = ? WHERE id = ?').run(st, taskId)
+      if (st !== prevStage) addEvent(this.db, taskId, 'stage', `${prevStage} → ${st}`)
+    }
+    this.tasksDirty()
+    this.onChanged([rel])
     return true
+  }
+
+  taskDetail(taskId: string): {
+    comments: { id: number; ts: string; body: string }[]
+    events: { id: number; ts: string; kind: string; detail: string }[]
+  } {
+    return { comments: commentsFor(this.db, taskId), events: eventsFor(this.db, taskId) }
+  }
+
+  addTaskComment(taskId: string, body: string): { id: number; ts: string; body: string } | null {
+    if (!this.taskPath(taskId)) return null
+    const c = addComment(this.db, taskId, body)
+    this.tasksDirty()
+    this.onChanged([])
+    return c
+  }
+
+  deleteTaskComment(commentId: number): boolean {
+    const ok = deleteComment(this.db, commentId)
+    if (ok) this.tasksDirty()
+    return ok
   }
 
   /**

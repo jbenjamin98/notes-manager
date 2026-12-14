@@ -306,6 +306,8 @@ const TaskRow = z.object({
 export type TaskRow = z.infer<typeof TaskRow>
 
 const TaskItem = TaskRow.extend({
+  /** How many comments the task has. */
+  comments: z.number().optional(),
   since: z.string(),
   completedAt: z.string().nullable(),
   notePath: z.string(),
@@ -871,10 +873,32 @@ export const contract = {
     input: z.object({
       id: z.string(),
       priority: z.enum(['High', 'Medium', 'Low']).nullable().optional(),
-      stage: z.enum(['todo', 'doing', 'review', 'blocked', 'done', 'canceled']).optional()
+      stage: z.enum(['todo', 'doing', 'review', 'blocked', 'done', 'canceled']).optional(),
+      due: z
+        .string()
+        .regex(/^\d{4}-\d{2}-\d{2}$/)
+        .nullable()
+        .optional(),
+      owner: z.string().optional(),
+      description: z.string().optional()
     }),
     output: z.boolean()
   },
+  /** Comments and history of one task, oldest first. */
+  'tasks:detail': {
+    input: z.object({ id: z.string() }),
+    output: z.object({
+      comments: z.array(z.object({ id: z.number(), ts: z.string(), body: z.string() })),
+      events: z.array(
+        z.object({ id: z.number(), ts: z.string(), kind: z.string(), detail: z.string() })
+      )
+    })
+  },
+  'tasks:comment-add': {
+    input: z.object({ id: z.string(), body: z.string().min(1).max(10000) }),
+    output: z.object({ id: z.number(), ts: z.string(), body: z.string() }).nullable()
+  },
+  'tasks:comment-delete': { input: z.object({ commentId: z.number() }), output: z.boolean() },
   'tasks:set-due': {
     input: z.object({
       id: z.string(),

@@ -21,6 +21,8 @@ export interface ParsedTask {
   /** An `| @owner` / `| due:` field was typed (so nothing is inferred for it). */
   ownerExplicit: boolean
   dueExplicit: boolean
+  /** Which `| field` entries the line carries: owner, due, priority, est, stage. */
+  fields: string[]
   /** Where it came from: an insight id and its readable label, from "[Chat · Priya](nm://src/<id>)". */
   sourceId: string | null
   sourceLabel: string | null
@@ -137,6 +139,7 @@ export function parseTaskLine(line: string, index: number): ParsedTask | null {
     stage: 'todo',
     ownerExplicit: false,
     dueExplicit: false,
+    fields: [],
     sourceId: src ? src[2] : null,
     sourceLabel: src ? src[1] : null
   }
@@ -145,12 +148,21 @@ export function parseTaskLine(line: string, index: number): ParsedTask | null {
     if (s.startsWith('@')) {
       t.owner = s.slice(1).trim() || 'Me'
       t.ownerExplicit = true
+      t.fields.push('owner')
     } else if (/^due:/i.test(s)) {
       t.dueExplicit = true
+      t.fields.push('due')
       t.due = /^\d{4}-\d{2}-\d{2}$/.test(s.slice(4).trim()) ? s.slice(4).trim() : null
-    } else if (/^priority:/i.test(s)) t.priority = normPriority(s.slice(9))
-    else if (/^est:/i.test(s)) t.estMinutes = parseEstimate(s.slice(4))
-    else if (/^stage:/i.test(s)) t.stage = parseStage(s.slice(6))
+    } else if (/^priority:/i.test(s)) {
+      t.priority = normPriority(s.slice(9))
+      t.fields.push('priority')
+    } else if (/^est:/i.test(s)) {
+      t.estMinutes = parseEstimate(s.slice(4))
+      t.fields.push('est')
+    } else if (/^stage:/i.test(s)) {
+      t.stage = parseStage(s.slice(6))
+      t.fields.push('stage')
+    }
   }
   return t.description ? t : null
 }

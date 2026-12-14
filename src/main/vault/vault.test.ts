@@ -1,5 +1,13 @@
 import { describe, it, expect, afterEach } from 'vitest'
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, mkdirSync, copyFileSync } from 'node:fs'
+import {
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+  readFileSync,
+  mkdirSync,
+  copyFileSync,
+  existsSync
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openDb } from '../db'
@@ -115,12 +123,89 @@ describe('vault (real filesystem)', () => {
     }
     expect(line()).not.toContain('stage:')
     expect(await vault.updateTask('tabc123', { stage: 'canceled', priority: 'Low' })).toBe(true)
-    expect(line()).toContain('priority:Low')
+    // Priority lives in the task table, not on the line.
+    expect(line()).not.toContain('priority:')
+    expect(db.prepare("SELECT priority FROM tasks WHERE id='tabc123'").get()).toEqual({
+      priority: 'Low'
+    })
     // Closed tasks do not count as open or done, but are still listed for the board.
     expect(vault.status()).toMatchObject({ tasksOpen: 0, tasksDone: 1 })
     expect(vault.listTasks().find((t) => t.id === 'tabc123')).toMatchObject({
       status: 'canceled'
     })
+  })
+
+  it('keeps owner/due/priority in the task table, with timestamped comments and history', async () => {
+    const { vault, root, db } = await setup()
+    const rel = 'notes/2026/2026-11-13-nextmro-sync.md'
+    const file = join(root, ...rel.split('/'))
+    writeFileSync(
+      file,
+      NOTE.replace(
+        '| @Sarah | due:2026-11-17 | priority:High',
+        '| @Priya | due:2026-12-01 | priority:High | est:30m'
+      )
+    )
+    await vault.processFile(rel)
+    const row = (): Record<string, unknown> =>
+      db
+        .prepare(
+          "SELECT owner, due_date AS due, priority, est_minutes AS est FROM tasks WHERE id='tabc123'"
+        )
+        .get() as never
+    expect(row()).toEqual({ owner: 'Priya', due: '2026-12-01', priority: 'High', est: 30 })
+    const line = (): string =>
+      readFileSync(file, 'utf8')
+        .split('\n')
+        .find((l) => l.includes('^tabc123'))!
+    expect(line()).toBe('- [ ] Verify firewall rules ^tabc123')
+
+    // A later reindex of the stripped line keeps the table's values.
+    db.exec('DELETE FROM file_state')
+    await vault.reconcile()
+    expect(row()).toEqual({ owner: 'Priya', due: '2026-12-01', priority: 'High', est: 30 })
+
+    await vault.updateTask('tabc123', { due: '2026-12-09', priority: 'Low', stage: 'review' })
+    expect(line()).toBe('- [ ] Verify firewall rules ^tabc123') // note untouched
+    expect(row()).toMatchObject({ due: '2026-12-09', priority: 'Low' })
+
+    const c = vault.addTaskComment('tabc123', '  Waiting on the vendor  ')!
+    expect(c.body).toBe('Waiting on the vendor')
+    expect(Number.isNaN(Date.parse(c.ts))).toBe(false)
+    expect(vault.addTaskComment('nope', 'x')).toBeNull()
+    const d = vault.taskDetail('tabc123')
+    expect(d.comments.map((x) => x.body)).toEqual(['Waiting on the vendor'])
+    expect(d.events.map((e) => e.kind)).toEqual(
+      expect.arrayContaining(['created', 'due', 'priority', 'stage'])
+    )
+    expect(vault.listTasks().find((t) => t.id === 'tabc123')?.comments).toBe(1)
+    expect(vault.deleteTaskComment(c.id)).toBe(true)
+    expect(vault.taskDetail('tabc123').comments).toEqual([])
+
+    // Editing the wording writes the line.
+    await vault.updateTask('tabc123', { description: 'Verify the firewall' })
+    expect(line()).toBe('- [ ] Verify the firewall ^tabc123')
+  })
+
+  it('restores task fields and comments from system/tasks.json after the index is rebuilt', async () => {
+    const { vault, root, db } = await setup()
+    const rel = 'notes/2026/2026-11-13-nextmro-sync.md'
+    writeFileSync(join(root, ...rel.split('/')), NOTE)
+    await vault.processFile(rel)
+    await vault.updateTask('tabc123', { due: '2026-12-09', priority: 'High', stage: 'doing' })
+    vault.addTaskComment('tabc123', 'kept')
+    await vault.close() // flushes the snapshot
+    expect(existsSync(join(root, 'system', 'tasks.json'))).toBe(true)
+
+    const db2 = openDb(':memory:')
+    const v2 = new Vault(db2, root, () => ['Me'])
+    await v2.init()
+    expect(
+      db2.prepare("SELECT due_date AS due, priority, stage FROM tasks WHERE id='tabc123'").get()
+    ).toEqual({ due: '2026-12-09', priority: 'High', stage: 'doing' })
+    expect(v2.taskDetail('tabc123').comments.map((c) => c.body)).toEqual(['kept'])
+    await v2.close()
+    void db
   })
 
   it('indexes a note, writes back a toggle, and treats its own write as a no-op (no echo loop)', async () => {
@@ -330,9 +415,9 @@ describe('task due edits and inbox', () => {
 
       const file = readFileSync(join(root, 'inbox', '2026-11.md'), 'utf8')
       expect(file.match(/^id: /gm)).toHaveLength(1) // header written once
-      expect(file).toMatch(
-        /- \[ \] Send deck to Joe @Joe \| due:2026-11-14 \| priority:High \^t[a-z0-9]{6}/
-      )
+      // Fields were imported into the task table and stripped from the line.
+      expect(file).toMatch(/- \[ \] Send deck to Joe @Joe \^t[a-z0-9]{6}\n/)
+      expect(file).not.toContain('due:')
 
       const tasks = vault.listTasks()
       expect(tasks.map((t) => t.description).sort()).toEqual([

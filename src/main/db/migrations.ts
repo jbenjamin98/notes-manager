@@ -494,5 +494,28 @@ ALTER TABLE tasks_new RENAME TO tasks;
 CREATE INDEX idx_tasks_status_due ON tasks(status, due_date);
 CREATE INDEX idx_tasks_note ON tasks(note_id);
 `
+  },
+  {
+    version: 17,
+    name: 'task-log',
+    sql: `
+-- Comments and history live apart from the tasks rows (no foreign key) so they survive a reindex
+-- and a line that is cut and pasted back.
+CREATE TABLE task_comments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  task_id TEXT NOT NULL,
+  ts TEXT NOT NULL,
+  body TEXT NOT NULL
+);
+CREATE INDEX idx_task_comments_task ON task_comments(task_id, ts);
+CREATE TABLE task_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  task_id TEXT NOT NULL,
+  ts TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  detail TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX idx_task_events_task ON task_events(task_id, ts);
+`
   }
 ]
