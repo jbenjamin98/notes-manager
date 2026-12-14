@@ -2,8 +2,11 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { Html, useGLTF } from '@react-three/drei'
 import {
+  CanvasTexture,
   Color,
   Object3D,
+  RepeatWrapping,
+  SRGBColorSpace,
   type BufferGeometry,
   type Group,
   type InstancedMesh,
@@ -22,8 +25,77 @@ import { FlatFloor } from './walk'
 const HX = 11
 const HZ = 7.5
 const WALL_H = 8
-const TIER = 1.55
-const TIERS = 5
+/** The generated bookshelf (a unit box) is scaled by SHELF; its four shelf tops, in model units. */
+const SHELF = 3.2
+const SHELF_W = 3.75
+const INNER = 2.9
+const ROWS = [-0.8, -0.46, -0.14, 0.18].map((y) => (y + 1) * SHELF + 0.03)
+
+/** Painted textures for the room: floor boards, striped wallpaper, a round rug. */
+function paint(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void): CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = w
+  c.height = h
+  draw(c.getContext('2d')!)
+  const t = new CanvasTexture(c)
+  t.colorSpace = SRGBColorSpace
+  t.wrapS = t.wrapT = RepeatWrapping
+  return t
+}
+const floorTexture = (): CanvasTexture =>
+  paint(512, 512, (g) => {
+    for (let i = 0; i < 8; i++) {
+      const l = 36 + ((i * 37) % 9)
+      g.fillStyle = `hsl(28 48% ${l}%)`
+      g.fillRect(0, i * 64, 512, 64)
+      g.fillStyle = 'rgba(0,0,0,0.35)'
+      g.fillRect(0, i * 64, 512, 3)
+      for (let k = 0; k < 40; k++) {
+        g.fillStyle = `rgba(0,0,0,${0.03 + ((k * 7) % 5) * 0.01})`
+        g.fillRect((k * 97 + i * 53) % 512, i * 64 + 6, 60 + ((k * 31) % 90), 2)
+      }
+      const j = (i * 173) % 512
+      g.fillStyle = 'rgba(0,0,0,0.3)'
+      g.fillRect(j, i * 64, 3, 64)
+    }
+  })
+const wallTexture = (): CanvasTexture =>
+  paint(256, 256, (g) => {
+    g.fillStyle = '#6b3f2a'
+    g.fillRect(0, 0, 256, 256)
+    for (let x = 0; x < 256; x += 32) {
+      g.fillStyle = 'rgba(255,214,150,0.10)'
+      g.fillRect(x, 0, 16, 256)
+    }
+    g.fillStyle = 'rgba(255,214,150,0.18)'
+    for (let y = 16; y < 256; y += 64) for (let x = 8; x < 256; x += 32) g.fillRect(x, y, 3, 3)
+  })
+const rugTexture = (): CanvasTexture =>
+  paint(512, 512, (g) => {
+    g.clearRect(0, 0, 512, 512)
+    const ring = (r: number, col: string): void => {
+      g.fillStyle = col
+      g.beginPath()
+      g.arc(256, 256, r, 0, Math.PI * 2)
+      g.fill()
+    }
+    ring(250, '#d8a64a')
+    ring(238, '#7d1f2b')
+    ring(190, '#d8a64a')
+    ring(182, '#a8323f')
+    ring(120, '#2c4a7a')
+    ring(112, '#d8a64a')
+    ring(104, '#7d1f2b')
+    g.strokeStyle = '#e8c577'
+    g.lineWidth = 3
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2
+      g.beginPath()
+      g.moveTo(256 + Math.cos(a) * 126, 256 + Math.sin(a) * 126)
+      g.lineTo(256 + Math.cos(a) * 178, 256 + Math.sin(a) * 178)
+      g.stroke()
+    }
+  })
 
 interface Book {
   x: number
@@ -41,23 +113,28 @@ const PALETTE: Record<string, string[]> = {
   inbox: ['#7a4fa3', '#9b5fb8', '#5d3d8a', '#8d6fc9', '#a24f8a']
 }
 
-/** Shelve notes left to right, newest first, tier by tier. */
-function shelve(notes: NoteSummary[], width: number): Book[] {
+/** Shelve notes left to right across the shelf units, newest first, row by row from the top. */
+function shelve(notes: NoteSummary[], units: number): Book[] {
   const books: Book[] = []
-  let x = -width / 2 + 0.2
-  let tier = TIERS - 1
+  const total = units * SHELF_W
+  const slotOf = (x: number): number => Math.floor((x + total / 2) / SHELF_W)
+  let row = ROWS.length - 1
+  let x = -total / 2 + (SHELF_W - INNER) / 2
   for (const n of notes) {
     const w = 0.12 + hash01(n.id, 1) * hash01(n.id, 6) * 0.3
-    const h = 0.7 + hash01(n.id, 2) * 0.75
-    if (x + w > width / 2 - 0.2) {
-      x = -width / 2 + 0.2
-      tier--
-      if (tier < 0) break
+    const h = 0.5 + hash01(n.id, 2) * 0.5
+    // Stay inside one shelf unit: jump to the next one when it will not fit.
+    const slotStart = -total / 2 + slotOf(x) * SHELF_W + (SHELF_W - INNER) / 2
+    if (x + w > slotStart + INNER) x = slotStart + SHELF_W
+    if (x + w > total / 2) {
+      x = -total / 2 + (SHELF_W - INNER) / 2
+      row--
+      if (row < 0) break
     }
     const pal = PALETTE[n.type] ?? PALETTE.adhoc
     books.push({
       x: x + w / 2,
-      y: 0.35 + tier * TIER + h / 2,
+      y: ROWS[row] + h / 2,
       w,
       h,
       color: pal[Math.floor(hash01(n.id, 3) * pal.length)],
@@ -72,17 +149,19 @@ function shelve(notes: NoteSummary[], width: number): Book[] {
 function Wall({
   title,
   notes,
-  width,
+  units,
   onHover,
   onOpen
 }: {
   title: string
   notes: NoteSummary[]
-  width: number
+  units: number
   onHover: (b: Book | null) => void
   onOpen: (path: string) => void
 }): React.JSX.Element {
-  const books = useMemo(() => shelve(notes, width), [notes, width])
+  const books = useMemo(() => shelve(notes, units), [notes, units])
+  const shelfGltf = useGLTF(MODELS.bookshelf, false)
+  const shelfScene = useMemo(() => shelfGltf.scene, [shelfGltf])
   const mesh = useRef<InstancedMesh>(null)
   const tex = useMemo(() => labelTexture(title, 56, '#ffe9b0'), [title])
   const gltf = useGLTF(MODELS.book, false)
@@ -151,18 +230,16 @@ function Wall({
   })
   return (
     <group>
-      {/* frame and shelves */}
-      <mesh position={[0, (TIERS * TIER) / 2, -0.32]}>
-        <boxGeometry args={[width + 0.4, TIERS * TIER + 0.5, 0.2]} />
-        <meshStandardMaterial color="#6a4426" roughness={0.9} />
-      </mesh>
-      {Array.from({ length: TIERS + 1 }, (_, i) => (
-        <mesh key={i} position={[0, 0.3 + i * TIER - 0.03, -0.02]}>
-          <boxGeometry args={[width + 0.4, 0.07, 0.7]} />
-          <meshStandardMaterial color="#9a6a36" roughness={0.8} />
-        </mesh>
+      {/* the generated bookshelves, side by side */}
+      {Array.from({ length: units }, (_, i) => (
+        <primitive
+          key={i}
+          object={shelfScene.clone(true)}
+          position={[(i - (units - 1) / 2) * SHELF_W, SHELF, 0]}
+          scale={SHELF}
+        />
       ))}
-      <mesh position={[0, TIERS * TIER + 0.95, 0]}>
+      <mesh position={[0, SHELF * 2 + 0.55, 0.3]}>
         <planeGeometry args={[5, (5 * 96) / 512]} />
         <meshBasicMaterial map={tex} transparent toneMapped={false} />
       </mesh>
@@ -307,9 +384,14 @@ export default function LibraryScene({
     []
   )
   const relics = items.slice(0, 18)
+  const tex = useMemo(() => ({ floor: floorTexture(), wall: wallTexture(), rug: rugTexture() }), [])
+  useMemo(() => {
+    tex.floor.repeat.set(5, 4)
+    tex.wall.repeat.set(6, 2)
+  }, [tex])
   const lampA = useRef<Group>(null)
   useFrame(({ clock }) => {
-    if (lampA.current) lampA.current.position.y = 6.2 + Math.sin(clock.elapsedTime * 0.7) * 0.05
+    if (lampA.current) lampA.current.position.y = 6.6 + Math.sin(clock.elapsedTime * 0.7) * 0.05
   })
   return (
     <>
@@ -328,25 +410,30 @@ export default function LibraryScene({
       {/* the room */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.01, 0]}>
         <planeGeometry args={[HX * 2, HZ * 2]} />
-        <meshStandardMaterial color="#7a5230" roughness={0.75} />
+        <meshStandardMaterial map={tex.floor} roughness={0.7} />
       </mesh>
       <mesh position={[0, 4, -HZ]}>
         <planeGeometry args={[HX * 2, WALL_H * 1.1]} />
-        <meshStandardMaterial color="#5a3c24" roughness={1} />
+        <meshStandardMaterial map={tex.wall} roughness={1} />
       </mesh>
       <mesh position={[-HX, 4, 0]} rotation={[0, Math.PI / 2, 0]}>
         <planeGeometry args={[HZ * 2, WALL_H * 1.1]} />
-        <meshStandardMaterial color="#5a3c24" roughness={1} />
+        <meshStandardMaterial map={tex.wall} roughness={1} />
       </mesh>
       <mesh position={[HX, 4, 0]} rotation={[0, -Math.PI / 2, 0]}>
         <planeGeometry args={[HZ * 2, WALL_H * 1.1]} />
-        <meshStandardMaterial color="#5a3c24" roughness={1} />
+        <meshStandardMaterial map={tex.wall} roughness={1} />
       </mesh>
       <mesh position={[0, WALL_H + 0.2, 0]} rotation={[Math.PI / 2, 0, 0]}>
         <planeGeometry args={[HX * 2, HZ * 2]} />
         <meshStandardMaterial color="#1a0f08" />
       </mesh>
-      <group ref={lampA}>
+      {/* a round rug under the archive table */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.012, -0.5]}>
+        <circleGeometry args={[4.6, 48]} />
+        <meshStandardMaterial map={tex.rug} transparent roughness={1} />
+      </mesh>
+      <group ref={lampA} position={[0, 0, 3.2]}>
         <mesh position={[0, 0, 0]}>
           <sphereGeometry args={[0.22, 14, 14]} />
           <meshBasicMaterial color="#ffd98a" toneMapped={false} />
@@ -354,13 +441,13 @@ export default function LibraryScene({
       </group>
       {/* shelves: notes in the middle, meetings left, the rest right */}
       <group position={[0, 0, -HZ + 0.8]}>
-        <Wall title="Notes" notes={by.adhoc} width={9.4} onHover={setHover} onOpen={onOpenNote} />
+        <Wall title="Notes" notes={by.adhoc} units={5} onHover={setHover} onOpen={onOpenNote} />
       </group>
       <group position={[-HX + 0.8, 0, -1]} rotation={[0, Math.PI / 2, 0]}>
         <Wall
           title="Meetings"
           notes={by.meeting}
-          width={9}
+          units={3}
           onHover={setHover}
           onOpen={onOpenNote}
         />
@@ -369,7 +456,7 @@ export default function LibraryScene({
         <Wall
           title="Inbox & more"
           notes={by.inbox}
-          width={9}
+          units={3}
           onHover={setHover}
           onOpen={onOpenNote}
         />

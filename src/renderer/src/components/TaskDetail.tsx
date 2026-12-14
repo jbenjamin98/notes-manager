@@ -1,3 +1,4 @@
+import DuePicker from './DuePicker'
 import { useCallback, useEffect, useState } from 'react'
 import type { TaskItem } from '../../../shared/contract'
 import Modal from './Modal'
@@ -137,15 +138,10 @@ export default function TaskDetail({
             <option>Low</option>
           </select>
         </label>
-        <label className="flex flex-col gap-1">
+        <div className="col-span-2 flex flex-col gap-1">
           Due
-          <input
-            type="date"
-            value={task.due ?? ''}
-            onChange={(e) => onUpdate(task.id, { due: e.target.value || null })}
-            className={field}
-          />
-        </label>
+          <DuePicker value={task.due} onChange={(due) => onUpdate(task.id, { due })} />
+        </div>
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
         <span className="text-muted">Related to</span>

@@ -182,9 +182,9 @@ export default function WorldApp({
         if (!r.ok) throw new Error('send failed')
         return [...r.data].reverse().find((m) => m.role === 'assistant')?.content ?? ''
       },
-      capture: async (text, as) => {
+      capture: async (text, as, due) => {
         if (as === 'task') {
-          const r = await window.api.invoke('tasks:quick-add', { text: text.slice(0, 500) })
+          const r = await window.api.invoke('tasks:quick-add', { text: text.slice(0, 500), due })
           if (!r.ok) throw new Error('save failed')
           return r.data.kind === 'waiting' ? 'Added to Waiting On.' : 'Added as a task.'
         }

@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
-import { useGLTF } from '@react-three/drei'
+import { Sparkles, useGLTF } from '@react-three/drei'
 import {
   AdditiveBlending,
   BufferGeometry,
@@ -309,6 +309,7 @@ export default function TimelineScene({
 
   const motion = useRef<Motion>(newMotion())
   const body = useRef<Group>(null)
+  const sky = useRef<Group>(null)
   const st = useRef({ x: frac * L, heading: 0, target: frac * L })
   const { camera, controls } = useThree()
 
@@ -342,6 +343,7 @@ export default function TimelineScene({
     m.run += ((running ? 1 : 0) - m.run) * (1 - Math.exp(-6 * dt))
     if (body.current) {
       body.current.position.set(s.x, 0, pathZ(s.x))
+      sky.current?.position.set(s.x, 0, pathZ(s.x))
       body.current.rotation.y =
         s.heading - (moving ? Math.sign(dx) : 0) * (pathZ(s.x + 0.5) - pathZ(s.x - 0.5))
     }
@@ -375,12 +377,25 @@ export default function TimelineScene({
       <fog attach="fog" args={['#03040b', 20, 70]} />
       <ambientLight intensity={0.6} color="#9fb4ff" />
       <directionalLight position={[4, 9, 7]} intensity={1.2} color="#e0e6ff" />
-      <Aurora position={[L / 2, 22, -36]} width={Math.max(160, L + 80)} height={24} />
+      {/* the sky and drifting lights travel with the avatar */}
+      <group ref={sky}>
+        <Aurora position={[0, 15, -50]} width={170} height={26} />
+        <Sparkles
+          count={160}
+          scale={[44, 7, 26]}
+          position={[0, 3.2, -3]}
+          size={3.2}
+          speed={0.35}
+          opacity={0.8}
+          color="#a8ffe4"
+        />
+      </group>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[L / 2, -0.05, 0]}>
         <planeGeometry args={[L + 120, 120]} />
         <meshStandardMaterial color="#070a18" roughness={1} />
       </mesh>
       {/* the walkway through time */}
+      <Ribbon pts={mainPts(-4, L + 4)} width={7} color="#7fe8c8" fade={0.05} />
       <Ribbon pts={mainPts(-4, L + 4)} width={3.4} />
       <Tag text="The beginning" position={[0, 0.5, pathZ(0) + 2.4]} />
       <Tag text="Today" position={[todayX, 0.5, pathZ(todayX) + 3.6]} color="#ffe9b0" />
