@@ -3,6 +3,7 @@ import WaitingView from './WaitingView'
 import TaskBoard, { type BoardLanes } from './TaskBoard'
 import { useWaiting } from '../hooks'
 import SourceChip from './SourceChip'
+import TaskDetail, { type TaskPatch } from './TaskDetail'
 import CategoryIcon, { type CategoryKind } from './CategoryIcon'
 import type { TaskItem } from '@shared/contract'
 import { parseQuickAdd } from '@shared/quickadd'
@@ -171,12 +172,14 @@ function Row({
   waiting,
   onToggle,
   onOpenNote,
+  onOpenTask,
   onSetDue,
   onNudge
 }: {
   task: TaskItem
   today: string
   waiting: boolean
+  onOpenTask?: (id: string) => void
   onToggle: (id: string, done: boolean) => void
   onOpenNote: (path: string) => void
   onSetDue: (id: string, due: string | null) => void
@@ -223,7 +226,19 @@ function Row({
         <div
           className={`task-text truncate text-sm ${done || canceled ? 'text-muted line-through' : ''}`}
         >
-          {task.description}
+          <button
+            onClick={() => onOpenTask?.(task.id)}
+            disabled={!onOpenTask}
+            title="Open the task: comments and history"
+            className="max-w-full truncate text-left enabled:hover:text-accent"
+          >
+            {task.description}
+          </button>
+          {(task.comments ?? 0) > 0 && (
+            <span className="ml-2 text-xs text-muted no-underline" aria-label="Comments">
+              💬 {task.comments}
+            </span>
+          )}
           {canceled && (
             <span className="ml-2 rounded-full bg-hover px-1.5 text-xs no-underline">Canceled</span>
           )}
@@ -358,16 +373,12 @@ export default function TasksView({
   onToggle: (id: string, done: boolean) => void
   onOpenNote: (path: string) => void
   onSetDue: (id: string, due: string | null) => void
-  onUpdate?: (
-    id: string,
-    patch: {
-      priority?: TaskItem['priority']
-      stage?: 'todo' | 'doing' | 'review' | 'blocked' | 'done' | 'canceled'
-    }
-  ) => void
+  onUpdate?: (id: string, patch: TaskPatch) => void
   onFlash: (m: string) => void
 }): React.JSX.Element {
   const today = todayIso()
+  const [openId, setOpenId] = useState<string | null>(null)
+  const openTask = tasks.find((t) => t.id === openId) ?? null
   const activeFilter: TaskFilter = filter
   // "About": only tasks that concern a kind of thing (people, companies...) or one name.
   const [about, setAbout] = useState('')
@@ -631,6 +642,7 @@ export default function TasksView({
             lanes={lanes}
             onLanes={setLanes}
             onOpenNote={onOpenNote}
+            onOpenTask={setOpenId}
             onUpdate={onUpdate}
           />
         ) : null}
@@ -686,6 +698,7 @@ export default function TasksView({
                     waiting={activeFilter === 'waiting'}
                     onToggle={onToggle}
                     onOpenNote={onOpenNote}
+                    onOpenTask={setOpenId}
                     onSetDue={onSetDue}
                     onNudge={(x) => void nudge(x)}
                   />
@@ -695,6 +708,15 @@ export default function TasksView({
           ))
         )}
       </div>
+      {openTask && onUpdate && (
+        <TaskDetail
+          task={openTask}
+          onClose={() => setOpenId(null)}
+          onUpdate={onUpdate}
+          onOpenNote={onOpenNote}
+          onFlash={onFlash}
+        />
+      )}
     </div>
   )
 }

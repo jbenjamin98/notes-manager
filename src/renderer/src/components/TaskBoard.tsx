@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react'
 import type { TaskItem } from '@shared/contract'
 import { shortDate, todayIso } from '../format'
+import { STAGE_LABEL, stageOf, type Stage } from './taskStage'
 import CategoryIcon, { type CategoryKind } from './CategoryIcon'
 
-type Stage = 'todo' | 'doing' | 'review' | 'blocked' | 'done' | 'canceled'
 export type BoardLanes = 'none' | 'priority' | 'project'
 
 /** The main flow, left to right. Blocked and Closed are separate pools, not steps in the flow. */
@@ -13,22 +13,11 @@ const COLUMNS: { stage: Stage; label: string }[] = [
   { stage: 'review', label: 'In review' },
   { stage: 'done', label: 'Done' }
 ]
-const STAGE_LABEL: Record<Stage, string> = {
-  todo: 'To do',
-  doing: 'In progress',
-  review: 'In review',
-  blocked: 'Blocked',
-  done: 'Done',
-  canceled: 'Closed (canceled)'
-}
 const PRIORITY_TONE: Record<string, string> = {
   High: 'bg-danger/10 text-danger',
   Medium: 'bg-warn/15 text-warn',
   Low: 'bg-hover text-muted'
 }
-
-const stageOf = (t: TaskItem): Stage =>
-  t.status === 'completed' ? 'done' : t.status === 'canceled' ? 'canceled' : t.stage
 
 function lanesFor(tasks: TaskItem[], by: BoardLanes): [string, TaskItem[]][] {
   if (by === 'none') return [['', tasks]]
@@ -58,10 +47,12 @@ function Card({
   task,
   today,
   onOpenNote,
+  onOpenTask,
   onUpdate
 }: {
   task: TaskItem
   today: string
+  onOpenTask: (id: string) => void
   onOpenNote: (path: string) => void
   onUpdate: (id: string, patch: { priority?: TaskItem['priority']; stage?: Stage }) => void
 }): React.JSX.Element {
@@ -82,9 +73,18 @@ function Card({
       data-testid="board-card"
       className="card-modern cursor-grab space-y-1.5 p-2.5 text-sm active:cursor-grabbing"
     >
-      <div className={stage === 'done' || stage === 'canceled' ? 'text-muted line-through' : ''}>
+      <button
+        onClick={() => onOpenTask(task.id)}
+        title="Open the task: comments and history"
+        className={`block w-full text-left hover:text-accent ${stage === 'done' || stage === 'canceled' ? 'text-muted line-through' : ''}`}
+      >
         {task.description}
-      </div>
+        {(task.comments ?? 0) > 0 && (
+          <span className="ml-2 text-xs text-muted no-underline" aria-label="Comments">
+            💬 {task.comments}
+          </span>
+        )}
+      </button>
       <div className="flex flex-wrap items-center gap-1.5 text-xs">
         <button
           title="Click to change priority"
@@ -191,11 +191,13 @@ export default function TaskBoard({
   lanes,
   onLanes,
   onOpenNote,
+  onOpenTask,
   onUpdate
 }: {
   tasks: TaskItem[]
   lanes: BoardLanes
   onLanes: (l: BoardLanes) => void
+  onOpenTask: (id: string) => void
   onOpenNote: (path: string) => void
   onUpdate: (id: string, patch: { priority?: TaskItem['priority']; stage?: Stage }) => void
 }): React.JSX.Element {
@@ -210,7 +212,14 @@ export default function TaskBoard({
   )
   const laneList = useMemo(() => lanesFor(flow, lanes), [flow, lanes])
   const card = (t: TaskItem, key: string): React.JSX.Element => (
-    <Card key={key} task={t} today={today} onOpenNote={onOpenNote} onUpdate={onUpdate} />
+    <Card
+      key={key}
+      task={t}
+      today={today}
+      onOpenNote={onOpenNote}
+      onOpenTask={onOpenTask}
+      onUpdate={onUpdate}
+    />
   )
 
   return (

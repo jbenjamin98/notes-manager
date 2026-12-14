@@ -4,6 +4,7 @@ import { ArrowLeftIcon } from './components/Icons'
 import Sidebar, { type Tab } from './components/Sidebar'
 import NoteView from './components/NoteView'
 import Settings from './components/Settings'
+import type { TaskPatch } from './components/TaskDetail'
 import TasksDashboard from './components/TasksDashboard'
 import ActionsPage from './components/ActionsPage'
 import EntityView from './components/EntityView'
@@ -360,13 +361,7 @@ function App(): React.JSX.Element {
   )
 
   const updateTask = useCallback(
-    async (
-      id: string,
-      patch: {
-        priority?: 'High' | 'Medium' | 'Low' | null
-        stage?: 'todo' | 'doing' | 'review' | 'blocked' | 'done' | 'canceled'
-      }
-    ) => {
+    async (id: string, patch: TaskPatch) => {
       const r = await window.api.invoke('tasks:update', { id, ...patch })
       if (!r.ok) flash(r.error.message)
     },
