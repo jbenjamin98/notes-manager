@@ -29,8 +29,8 @@ export interface WorldActions {
   /** The Co-Pilot: ask a question, get the reply text. */
   ask: (text: string) => Promise<string>
   /** Mailbox: file what was typed as a task or a note; resolves to a short confirmation. */
-  capture: (text: string, as: 'task' | 'note') => Promise<string>
+  capture: (text: string, as: 'task' | 'note', due: string | null) => Promise<string>
 }
 
 export type Quality = 'high' | 'low'
-export type SceneId = 'island' | 'library' | 'timeline'
+export type SceneId = 'island' | 'timeline'

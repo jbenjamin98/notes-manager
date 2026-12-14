@@ -20,8 +20,6 @@ import { type Goal } from './helpers'
 import { ConstellationPanel } from './Constellation'
 import { useConstellation } from './constellationData'
 import IslandScene, { type Views } from './IslandScene'
-import ItemCard from './ItemCard'
-import LibraryScene from './LibraryScene'
 import MailboxPanel from './MailboxPanel'
 import TimelineScene from './TimelineScene'
 import { buildEvents, KINDS, KIND, type TimeEvent } from './timelineData'
@@ -182,9 +180,9 @@ export default function WorldApp({
         if (!r.ok) throw new Error('send failed')
         return [...r.data].reverse().find((m) => m.role === 'assistant')?.content ?? ''
       },
-      capture: async (text, as) => {
+      capture: async (text, as, due) => {
         if (as === 'task') {
-          const r = await window.api.invoke('tasks:quick-add', { text: text.slice(0, 500) })
+          const r = await window.api.invoke('tasks:quick-add', { text: text.slice(0, 500), due })
           if (!r.ok) throw new Error('save failed')
           return r.data.kind === 'waiting' ? 'Added to Waiting On.' : 'Added as a task.'
         }
@@ -218,8 +216,6 @@ export default function WorldApp({
   } | null>(null)
   const [openTask, setOpenTask] = useState<string | null>(null)
   const detail = tasks.find((t) => t.id === openTask) ?? null
-  const [openItem, setOpenItem] = useState<string | null>(null)
-  const item = [...letters, ...filed].find((i) => i.id === openItem) ?? null
 
   // Timeline
   const events = useMemo(
@@ -239,7 +235,6 @@ export default function WorldApp({
   const go = useCallback((s: SceneId) => {
     setScene(s)
     setMailbox(null)
-    setOpenItem(null)
     setPickedEvent(null)
     followRef.current = null
     goal.current = null
@@ -258,9 +253,8 @@ export default function WorldApp({
       const t = e.target as HTMLElement | null
       if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return
       if (e.key === 'Escape') {
-        if (mailbox || openItem || openTask || chat.open || pickedEvent || stars.selection) {
+        if (mailbox || openTask || chat.open || pickedEvent || stars.selection) {
           setMailbox(null)
-          setOpenItem(null)
           setOpenTask(null)
           chat.setOpen(false)
           setPickedEvent(null)
@@ -281,7 +275,7 @@ export default function WorldApp({
       window.removeEventListener('keydown', down)
       window.removeEventListener('keyup', up)
     }
-  }, [mailbox, openItem, openTask, chat, pickedEvent, stars, back, scene])
+  }, [mailbox, openTask, chat, pickedEvent, stars, back, scene])
 
   if (!gl)
     return (
@@ -336,21 +330,6 @@ export default function WorldApp({
                 follow={follow}
                 followRef={followRef}
               />
-            ) : scene === 'library' ? (
-              <LibraryScene
-                notes={notes}
-                items={[
-                  ...filed,
-                  ...letters.filter((l) => !['ask', 'promise', 'action'].includes(l.kind))
-                ]}
-                chat={chat}
-                onScene={go}
-                onOpenNote={(p) => {
-                  onOpenNote(p)
-                  onBack()
-                }}
-                onOpenItem={setOpenItem}
-              />
             ) : (
               <TimelineScene
                 events={events}
@@ -395,12 +374,7 @@ export default function WorldApp({
                   {label}
                 </button>
               ))}
-              {(
-                [
-                  ['library', 'Library'],
-                  ['timeline', 'Timeline']
-                ] as const
-              ).map(([id, label]) => (
+              {([['timeline', 'Timeline']] as const).map(([id, label]) => (
                 <button
                   key={id}
                   data-testid={`world-go-${id}`}
@@ -531,14 +505,6 @@ export default function WorldApp({
             initialText={mailbox.text}
             openId={mailbox.open}
             onClose={() => setMailbox(null)}
-          />
-        )}
-        {item && scene === 'library' && (
-          <ItemCard
-            item={item}
-            actions={actions}
-            onDone={() => setOpenItem(null)}
-            className="absolute top-16 right-4 w-72 rounded-2xl border border-white/20 bg-black/80 p-3 text-xs text-white shadow-xl backdrop-blur"
           />
         )}
         {chat.open && <ChatPanel chat={chat} />}

@@ -75,3 +75,23 @@ export function ageLabel(iso: string | null, now = Date.now()): string {
   const d = Math.floor(h / 24)
   return d === 1 ? 'yesterday' : `${d} days ago`
 }
+
+/** The Friday of this week (today when it is Friday; the coming Friday on a weekend). */
+export function endOfWeek(today: string): string {
+  const dow = parse(today).getDay() // 0 Sun .. 6 Sat
+  const add = dow === 5 ? 0 : dow === 6 ? 6 : dow === 0 ? 5 : 5 - dow
+  return addDays(today, add)
+}
+
+export interface DuePreset {
+  id: 'today' | 'tomorrow' | 'week' | 'seven'
+  label: string
+  date: string
+}
+/** The quick choices for a due date. */
+export const duePresets = (today: string): DuePreset[] => [
+  { id: 'today', label: 'Today', date: today },
+  { id: 'tomorrow', label: 'Tomorrow', date: addDays(today, 1) },
+  { id: 'week', label: 'End of week', date: endOfWeek(today) },
+  { id: 'seven', label: '7 days', date: addDays(today, 7) }
+]

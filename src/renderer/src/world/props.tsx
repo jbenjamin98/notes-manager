@@ -1,9 +1,8 @@
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { Html, useGLTF } from '@react-three/drei'
+import { Html } from '@react-three/drei'
 import { AdditiveBlending, CatmullRomCurve3, DoubleSide, Vector3, type Group } from 'three'
 import { LOOK } from './look'
-import { MODELS } from './assets'
 import type { WorldItem } from './types'
 
 const hover = {
@@ -18,44 +17,6 @@ function Tag({ text, y }: { text: string; y: number }): React.JSX.Element {
         {text}
       </span>
     </Html>
-  )
-}
-
-/** A stone podium with a glowing open book: the way into the library. */
-export function Podium({
-  position,
-  onClick
-}: {
-  position: [number, number, number]
-  onClick: () => void
-}): React.JSX.Element {
-  const book = useRef<Group>(null)
-  const stand = useGLTF(MODELS.podium, false)
-  const open = useGLTF(MODELS['book-open'], false)
-  const standScene = useMemo(() => stand.scene.clone(true), [stand])
-  const bookScene = useMemo(() => open.scene.clone(true), [open])
-  useFrame(({ clock }) => {
-    const t = clock.elapsedTime
-    if (!book.current) return
-    book.current.position.y = 1.95 + Math.sin(t * 1.4) * 0.07
-    book.current.rotation.y = Math.sin(t * 0.5) * 0.25
-  })
-  return (
-    <group
-      position={position}
-      onClick={(e) => {
-        e.stopPropagation()
-        onClick()
-      }}
-      {...hover}
-    >
-      <primitive object={standScene} position={[0, 0.8, 0]} scale={0.8} />
-      <group ref={book} position={[0, 1.95, 0]}>
-        <primitive object={bookScene} scale={0.62} />
-        <pointLight color="#ffd98a" intensity={3} distance={4} position={[0, 0.5, 0]} />
-      </group>
-      <Tag text="Library" y={2.9} />
-    </group>
   )
 }
 

@@ -177,13 +177,14 @@ export function registerIpc(ctx: Ctx): void {
     },
     'tasks:for-note': ({ path }) => vault().tasksForNote(path),
     'tasks:list': () => vault().listTasks(),
-    'tasks:quick-add': async ({ text }) => {
+    'tasks:quick-add': async ({ text, due }) => {
       // A task is always mine; an @Name in it says who or what it is about. Only the explicit
       // "waiting on Sarah: send the deck" form files a Waiting On note line instead.
       const w = /^\s*waiting\s+(?:on|for)\s+@?([^:]{1,60}):\s*(.+)$/i.exec(text)
       if (w) {
         const q = parseQuickAdd(w[2], new Date())
         if (!q.description) throw new Error('Type what you are waiting for first.')
+        if (due) q.due = due
         const who = w[1].trim()
         const r = await addWaiting(
           ctx.db,
@@ -200,6 +201,7 @@ export function registerIpc(ctx: Ctx): void {
         }
       }
       const q = parseQuickAdd(text, new Date())
+      if (due) q.due = due
       q.description = await ctx.tagger.tagOnSubmit(q.description)
       const { path, task } = await vault().appendInboxTask(q)
       // Report a due date the wording gave too ("... by Tuesday"), not just typed fields.

@@ -856,7 +856,14 @@ export const contract = {
   'tasks:for-note': { input: NotePath, output: z.array(TaskRow) },
   'tasks:list': { input: z.void(), output: z.array(TaskItem) },
   'tasks:quick-add': {
-    input: z.object({ text: z.string().max(500) }),
+    input: z.object({
+      text: z.string().max(500),
+      /** A due date picked by hand; it wins over one found in the wording. */
+      due: z
+        .string()
+        .regex(/^\d{4}-\d{2}-\d{2}$/)
+        .nullish()
+    }),
     output: z.object({
       /** 'waiting' = it was for someone else, so it became a Waiting On note line. */
       kind: z.enum(['task', 'waiting']).default('task'),

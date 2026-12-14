@@ -1,3 +1,4 @@
+import DuePicker from './DuePicker'
 import { useMemo, useState } from 'react'
 import WaitingView from './WaitingView'
 import TaskBoard, { type BoardLanes } from './TaskBoard'
@@ -51,6 +52,7 @@ function QuickAdd({
 }): React.JSX.Element {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
+  const [due, setDue] = useState<string | null>(null)
   const parsed = useMemo(() => (text.trim() ? parseQuickAdd(text) : null), [text])
 
   const placeholder =
@@ -61,10 +63,11 @@ function QuickAdd({
   const submit = async (): Promise<void> => {
     if (!parsed?.description || busy) return
     setBusy(true)
-    const r = await window.api.invoke('tasks:quick-add', { text })
+    const r = await window.api.invoke('tasks:quick-add', { text, due })
     setBusy(false)
     if (!r.ok) return onFlash(r.error.message)
     setText('')
+    setDue(null)
     const who = r.data.kind === 'waiting' ? ` to Waiting On (${r.data.owner})` : ''
     onFlash(`Added${who}${r.data.due ? ` · due ${shortDate(r.data.due)}` : ''}`)
   }
@@ -82,10 +85,13 @@ function QuickAdd({
       <div className="mt-2 flex min-h-6 flex-wrap items-center gap-1.5">
         {parsed?.description ? (
           <>
-            {parsed.due && <Chip>Due {shortDate(parsed.due)}</Chip>}
+            {(due ?? parsed.due) && <Chip>Due {shortDate((due ?? parsed.due) as string)}</Chip>}
             {parsed.priority && <Chip>{parsed.priority} priority</Chip>}
             {parsed.estMinutes && <Chip>{parsed.estMinutes} min</Chip>}
             <span className="text-xs text-muted">Enter to add</span>
+            <span className="ml-auto">
+              <DuePicker value={due ?? parsed.due} onChange={setDue} allowClear={false} />
+            </span>
           </>
         ) : (
           <span className="text-xs text-muted">
@@ -113,34 +119,27 @@ function DueChip({
 
   if (editing) {
     return (
-      <span className="flex items-center gap-1">
-        <input
-          type="date"
-          autoFocus
-          defaultValue={task.due ?? ''}
-          onChange={(e) => {
-            if (e.target.value) {
-              onSetDue(task.id, e.target.value)
-              setEditing(false)
-            }
+      <span
+        className="flex items-center gap-1"
+        tabIndex={-1}
+        onBlur={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setEditing(false)
+        }}
+      >
+        <DuePicker
+          value={task.due}
+          onChange={(due) => {
+            onSetDue(task.id, due)
+            if (due === null || !due) setEditing(false)
           }}
-          onBlur={() => setEditing(false)}
-          aria-label="Due date"
-          className="rounded-md border border-line bg-field px-1.5 py-0.5 text-xs"
         />
-        {task.due && (
-          <button
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => {
-              onSetDue(task.id, null)
-              setEditing(false)
-            }}
-            className="text-xs text-muted hover:text-fg"
-            aria-label="Clear due date"
-          >
-            Clear
-          </button>
-        )}
+        <button
+          onClick={() => setEditing(false)}
+          className="text-xs text-muted hover:text-fg"
+          aria-label="Done"
+        >
+          Done
+        </button>
       </span>
     )
   }

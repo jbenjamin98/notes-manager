@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import DuePicker from '../components/DuePicker'
 import { guessKind } from './captureKind'
 
 /** The mailbox's slot: type or drop a thought and it is filed as a task or a note. */
@@ -10,19 +11,20 @@ export default function MailboxCapture({
 }: {
   className?: string
   initial: string
-  onCapture: (text: string, as: 'task' | 'note') => Promise<string>
+  onCapture: (text: string, as: 'task' | 'note', due: string | null) => Promise<string>
   onClose: () => void
 }): React.JSX.Element {
   const [text, setText] = useState(initial)
   const [as, setAs] = useState<'task' | 'note' | null>(null) // null = follow the guess
   const [state, setState] = useState<'idle' | 'busy' | 'done' | 'error'>('idle')
   const [msg, setMsg] = useState('')
+  const [due, setDue] = useState<string | null>(null)
   const kind = as ?? guessKind(text)
   const send = async (): Promise<void> => {
     if (!text.trim() || state === 'busy') return
     setState('busy')
     try {
-      setMsg(await onCapture(text.trim(), kind))
+      setMsg(await onCapture(text.trim(), kind, kind === 'task' ? due : null))
       setState('done')
       setTimeout(onClose, 1100)
     } catch {
@@ -59,6 +61,12 @@ export default function MailboxCapture({
         data-testid="mailbox-text"
         className="w-full resize-none rounded-lg border border-white/20 bg-black/40 p-2 text-sm text-white outline-none placeholder:text-white/40 focus:border-sky-400"
       />
+      {kind === 'task' && (
+        <div className="mt-2 flex items-center gap-2 text-xs text-white/70">
+          <span>Due</span>
+          <DuePicker dark value={due} onChange={setDue} />
+        </div>
+      )}
       <div className="mt-2 flex items-center justify-between gap-2">
         <div
           role="group"
