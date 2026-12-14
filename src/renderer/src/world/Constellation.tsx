@@ -6,11 +6,11 @@ import {
   CanvasTexture,
   SRGBColorSpace,
   type BufferGeometry,
-  type Group,
-  type Mesh
+  type Group
 } from 'three'
 import type { RelationGraph } from '@shared/contract'
 import { MODELS } from './assets'
+import { firstGeometry } from './helpers'
 import { labelTexture } from './cardTexture'
 import type { ConstellationState } from './constellationData'
 import { hash01 } from './look'
@@ -146,13 +146,7 @@ const STAR_MODEL: Record<number, keyof typeof MODELS> = {
 /** The generated star for a category's spike count (the model is a unit box, centred). */
 function useStarGeometry(spikes: number): BufferGeometry | null {
   const gltf = useGLTF(MODELS[STAR_MODEL[spikes] ?? 'orb'], false)
-  return useMemo(() => {
-    let g: BufferGeometry | null = null
-    gltf.scene.traverse((o) => {
-      if (!g && (o as Mesh).isMesh) g = (o as Mesh).geometry
-    })
-    return g
-  }, [gltf])
+  return useMemo(() => firstGeometry(gltf.scene), [gltf])
 }
 
 function Star({

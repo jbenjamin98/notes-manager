@@ -1,4 +1,4 @@
-import { Box3, Vector3, type Group } from 'three'
+import { Box3, Vector3, type BufferGeometry, type Group, type Mesh } from 'three'
 import { hash01 } from './look'
 
 export const ISLAND_WIDTH = 22
@@ -25,3 +25,14 @@ export const goalOf = (pos: [number, number, number], target: [number, number, n
   pos: new Vector3(...pos),
   target: new Vector3(...target)
 })
+
+/** The first mesh of a model as a plain geometry, with its node transform baked in (quantized models need it). */
+export function firstGeometry(scene: Group): BufferGeometry | null {
+  scene.updateWorldMatrix(true, true)
+  let out: BufferGeometry | null = null
+  scene.traverse((o) => {
+    const m = o as Mesh
+    if (!out && m.isMesh) out = m.geometry.clone().applyMatrix4(m.matrixWorld)
+  })
+  return out
+}

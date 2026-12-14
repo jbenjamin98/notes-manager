@@ -33,4 +33,4 @@ export interface WorldActions {
 }
 
 export type Quality = 'high' | 'low'
-export type SceneId = 'island' | 'library' | 'timeline'
+export type SceneId = 'island' | 'timeline'

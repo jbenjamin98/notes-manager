@@ -11,7 +11,7 @@ import { goalOf, seeded, type Goal } from './helpers'
 import { ConstellationField } from './Constellation'
 import type { ConstellationState } from './constellationData'
 import type { Ground } from './ground'
-import { Aurora, Letters, Podium, TimelineDiorama } from './props'
+import { Aurora, Letters, TimelineDiorama } from './props'
 import QuestBoard, { BOARD_LIFT } from './QuestBoard'
 import type { SceneId, WorldItem } from './types'
 
@@ -64,10 +64,9 @@ export default function IslandScene({
     const mail = at(-0.55, 0.3, 'mail')
     const tree = at(0.6, 0.0, 'tree')
     const board = at(0.05, -0.3, 'board')
-    const podium = at(-0.55, -0.4, 'podium')
     const dio = at(0.5, 0.5, 'dio')
     const turn = Math.atan2(-board[0], -board[1])
-    return { mail, tree, board, podium, dio, turn }
+    return { mail, tree, board, dio, turn }
   }, [ground])
 
   // Where the camera can go: the buttons on the page read this.
@@ -102,7 +101,6 @@ export default function IslandScene({
         ? [
             { x: layout.mail[0], z: layout.mail[1], poi: 'mailbox' },
             { x: layout.board[0], z: layout.board[1], poi: 'board' },
-            { x: layout.podium[0], z: layout.podium[1], poi: 'podium' },
             { x: layout.tree[0], z: layout.tree[1], poi: 'tree' }
           ]
         : [],
@@ -165,10 +163,6 @@ export default function IslandScene({
             }}
             onMove={onMoveTask}
             onOpen={onOpenTask}
-          />
-          <Podium
-            position={[layout.podium[0], gy(layout.podium), layout.podium[1]]}
-            onClick={() => onScene('library')}
           />
           <TimelineDiorama
             position={[layout.dio[0], gy(layout.dio), layout.dio[1]]}

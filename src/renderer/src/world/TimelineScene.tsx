@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
-import { Sparkles, useGLTF } from '@react-three/drei'
+import { Billboard, Html, Line, Sparkles, useGLTF } from '@react-three/drei'
 import {
   AdditiveBlending,
   BufferGeometry,
@@ -13,11 +13,12 @@ import {
 } from 'three'
 import Avatar from './Avatar'
 import { MODELS } from './assets'
+import { firstGeometry } from './helpers'
 import { labelTexture } from './cardTexture'
 import { CameraStart } from './common'
 import { newMotion, type Motion } from './motion'
 import { Aurora } from './props'
-import { KIND, KINDS, type TimeEvent } from './timelineData'
+import { KIND, KINDS, type EventKind, type TimeEvent } from './timelineData'
 
 const DAY = 86_400_000
 /** World units per day along the walkway. */
@@ -55,8 +56,11 @@ void main() {
   float ends = smoothstep(0.0, uFade, vUv.x) * smoothstep(1.0, 1.0 - uFade, vUv.x);
   float edge = smoothstep(0.0, 0.18, v) * smoothstep(1.0, 0.82, v);
   // Tiny sparkles that twinkle.
-  vec2 cell = floor(vec2(along * 2.2, v * 7.0));
-  float tw = step(0.965, hash(cell)) * (0.5 + 0.5 * sin(uTime * 3.0 + hash(cell + 3.0) * 6.28));
+  vec2 cp = vec2(along * 1.1, v * 7.0);
+  vec2 cell = floor(cp);
+  vec2 jit = vec2(hash(cell + 7.0), hash(cell + 11.0)) * 0.6 + 0.2;
+  float tw = step(0.93, hash(cell)) * (0.5 + 0.5 * sin(uTime * 3.0 + hash(cell + 3.0) * 6.28));
+  tw *= smoothstep(0.09, 0.0, distance(fract(cp), jit));
   float k = (a1 + a2 + a3 + haze * 0.3) * pulse * edge * ends;
   gl_FragColor = vec4(col * pulse * edge * ends * 0.8 + vec3(tw) * edge * ends * 0.8, clamp(k + tw * edge * ends, 0.0, 1.0));
 }`
@@ -148,93 +152,138 @@ const mainPts = (from: number, to: number): P2[] => {
   })
 }
 
-/** An offshoot leaves the path and curls away from the camera in an S, like a tributary. */
-const branchAt = (bx: number, side: number, len: number): ((t: number) => P2) => {
-  const z0 = pathZ(bx)
-  return (t) => [
-    bx + side * (t * len * 0.85 + Math.sin(t * Math.PI) * 0.4),
-    z0 - 0.8 - t * len * 0.4 - Math.sin(t * Math.PI * 1.4) * 0.9
-  ]
-}
-const sample = (f: (t: number) => P2, n = 24): P2[] =>
-  Array.from({ length: n + 1 }, (_, i) => f(i / n))
+/** Every marker is the same star, tinted by what kind of thing it stands for. */
+const STAR_SIZE = 0.5
 
-const TIME_MODEL = {
-  note: 'tl-note',
-  meeting: 'tl-meeting',
-  task: 'tl-task',
-  done: 'tl-done',
-  insight: 'tl-insight'
-} as const
-/** Visual size (half-extent of the model's unit box) per kind. */
-const TIME_SIZE = { note: 0.5, meeting: 0.7, task: 0.5, done: 0.48, insight: 0.45 }
+/** How far behind the path the stars hang (their line drops this far to meet it). */
+const PATH_GAP = 2.4
 
-function Thing({
-  event,
+/** One marker per kind of thing in a month: it floats beside the path; hover for a summary. */
+function Marker({
+  kind,
+  events,
   position,
   picked,
+  avatar,
   onPick
 }: {
-  event: TimeEvent
+  kind: EventKind
+  events: TimeEvent[]
   position: [number, number, number]
   picked: boolean
+  avatar: React.RefObject<{ x: number }>
   onPick: () => void
 }): React.JSX.Element {
   const g = useRef<Group>(null)
-  const color = KIND[event.kind].color
-  const gltf = useGLTF(
-    MODELS[TIME_MODEL[event.kind as keyof typeof TIME_MODEL] ?? 'tl-note'],
-    false
-  )
-  const geo = useMemo(() => {
-    let m: BufferGeometry | null = null
-    gltf.scene.traverse((o) => {
-      if (!m && (o as Mesh).isMesh) m = (o as Mesh).geometry
-    })
-    return m as BufferGeometry | null
-  }, [gltf])
-  const size = TIME_SIZE[event.kind as keyof typeof TIME_SIZE] ?? 0.4
+  const out = useRef<Group>(null)
+  const [hover, setHover] = useState(false)
+  const color = KIND[kind].color
+  const gltf = useGLTF(MODELS['star-4'], false)
+  const geo = useMemo(() => firstGeometry(gltf.scene), [gltf])
   useFrame(({ clock }) => {
     if (!g.current) return
     const t = clock.elapsedTime
-    g.current.position.y = 0.75 + Math.sin(t * 1.3 + position[0] * 2) * 0.09
-    g.current.rotation.y = Math.sin(t * 0.6 + position[0]) * 0.5
+    g.current.position.y = 3.7 + Math.sin(t * 1.3 + position[0] * 2) * 0.12
+    g.current.rotation.y = t * 0.6 + position[0]
+    // Stay clear of the character: shrink away while it walks underneath.
+    const d = Math.abs(position[0] - avatar.current.x)
+    const k = Math.min(1, Math.max(0, (d - 1) / 2.2))
+    out.current?.scale.setScalar(0.25 + 0.75 * k)
   })
+  const shown = events.slice(-5).reverse()
+  const { stem, stemColors } = useMemo(() => {
+    const c = new Color(color)
+    const pts: [number, number, number][] = []
+    const cols: [number, number, number][] = []
+    for (let i = 0; i <= 14; i++) {
+      const t = i / 14
+      // From the path (in front) rising in a gentle curve to the star.
+      pts.push([Math.sin(t * Math.PI * 2) * 0.12, 0.06 + t * 3.3, PATH_GAP * (1 - t) ** 1.6])
+      const f = 0.25 + 0.75 * (1 - t) ** 0.7
+      cols.push([c.r * f, c.g * f, c.b * f])
+    }
+    return { stem: pts, stemColors: cols }
+  }, [color])
+  const badge = useMemo(() => labelTexture(`${events.length}`, 80, color), [events.length, color])
   return (
-    <group position={[position[0], 0, position[2]]}>
+    <group ref={out} position={[position[0], 0, position[2]]}>
       <group
         ref={g}
-        scale={(picked ? 1.45 : 1) * size}
+        scale={(hover || picked ? 1.35 : 1) * STAR_SIZE}
         onClick={(e) => {
           e.stopPropagation()
           onPick()
         }}
-        onPointerOver={() => (document.body.style.cursor = 'pointer')}
-        onPointerOut={() => (document.body.style.cursor = '')}
+        onPointerOver={(e) => {
+          e.stopPropagation()
+          setHover(true)
+          document.body.style.cursor = 'pointer'
+        }}
+        onPointerOut={() => {
+          setHover(false)
+          document.body.style.cursor = ''
+        }}
       >
         <mesh geometry={geo ?? undefined}>
           <meshStandardMaterial
             color={color}
             emissive={color}
-            emissiveIntensity={picked ? 0.8 : 0.28}
+            emissiveIntensity={hover || picked ? 0.8 : 0.3}
             roughness={0.35}
             metalness={0.2}
             toneMapped={false}
           />
         </mesh>
       </group>
-      {/* a soft pool of light under it */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.04, 0]}>
-        <circleGeometry args={[0.55, 24]} />
+      {/* a line of light rising from the aurora walkway up to the star */}
+      <Line
+        points={stem}
+        vertexColors={stemColors}
+        lineWidth={1.6}
+        transparent
+        blending={AdditiveBlending}
+        depthWrite={false}
+        toneMapped={false}
+      />
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.06, PATH_GAP]}>
+        <circleGeometry args={[0.22, 20]} />
         <meshBasicMaterial
           color={color}
           transparent
-          opacity={0.22}
+          opacity={0.7}
           blending={AdditiveBlending}
           depthWrite={false}
           toneMapped={false}
         />
       </mesh>
+      {events.length > 1 && (
+        <Billboard position={[0, 4.75, 0]}>
+          <mesh>
+            <planeGeometry args={[1.5, (1.5 * 96) / 512]} />
+            <meshBasicMaterial map={badge} transparent toneMapped={false} depthWrite={false} />
+          </mesh>
+        </Billboard>
+      )}
+      {hover && (
+        <Html position={[0, 5.0, 0]} center zIndexRange={[20, 10]}>
+          <div className="pointer-events-none w-56 rounded-xl border border-white/20 bg-black/80 p-2 text-xs text-white shadow-xl">
+            <div className="mb-1 font-semibold" style={{ color }}>
+              {events.length} {KIND[kind].name.toLowerCase()}
+            </div>
+            <ul className="space-y-0.5 text-white/85">
+              {shown.map((e) => (
+                <li key={e.id} className="truncate">
+                  {new Date(e.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}{' '}
+                  · {e.label}
+                </li>
+              ))}
+            </ul>
+            {events.length > shown.length && (
+              <div className="mt-1 text-white/50">+{events.length - shown.length} more</div>
+            )}
+          </div>
+        </Html>
+      )}
     </group>
   )
 }
@@ -382,8 +431,8 @@ export default function TimelineScene({
         <Aurora position={[0, 15, -50]} width={170} height={26} />
         <Sparkles
           count={160}
-          scale={[44, 7, 26]}
-          position={[0, 3.2, -3]}
+          scale={[44, 7, 14]}
+          position={[0, 3.2, -8]}
           size={3.2}
           speed={0.35}
           opacity={0.8}
@@ -412,36 +461,17 @@ export default function TimelineScene({
             />
             {kinds.map((kd, idx) => {
               const list = mo.list.filter((e) => e.kind === kd)
-              const shown = list.slice(0, 6)
-              // Fan out: alternate sides, each a bit further along the path.
-              const side = idx % 2 === 0 ? 1 : -1
-              const bx = mo.x + (idx - (kinds.length - 1) / 2) * 2.6
-              const len = 3 + shown.length * 1.7
-              const curve = branchAt(bx, side, len)
+              const bx = mo.x + (idx - (kinds.length - 1) / 2) * 2.2
               return (
-                <group key={kd}>
-                  <Ribbon pts={sample(curve)} width={0.9} taper={0.7} color={KIND[kd].color} />
-                  {shown.map((e, i) => {
-                    const [x, z] = curve((i + 1) / (shown.length + 0.6))
-                    return (
-                      <Thing
-                        key={e.id}
-                        event={e}
-                        position={[x, 0, z]}
-                        picked={picked === e.id}
-                        onPick={() => onPick(e)}
-                      />
-                    )
-                  })}
-                  {list.length > shown.length && (
-                    <Tag
-                      text={`+${list.length - shown.length}`}
-                      position={[curve(1)[0], 0.5, curve(1)[1]]}
-                      width={1.0}
-                      color={KIND[kd].color}
-                    />
-                  )}
-                </group>
+                <Marker
+                  key={kd}
+                  kind={kd}
+                  events={list}
+                  position={[bx, 0, pathZ(bx) - PATH_GAP]}
+                  picked={list.some((e) => e.id === picked)}
+                  avatar={st}
+                  onPick={() => onPick(list[list.length - 1])}
+                />
               )
             })}
           </group>

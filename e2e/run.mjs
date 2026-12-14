@@ -1536,18 +1536,7 @@ try {
   await main.ev(
     `document.querySelector('[data-testid=agent-chat] [aria-label="Close chat"]')?.click()`
   )
-  // Library and timeline.
-  await main.ev(`document.querySelector('[data-testid=world-go-library]')?.click()`)
-  await sleep(3500)
-  check(
-    'the library opens, with a way back',
-    await main.ev(
-      `document.querySelector('[data-testid=world-back]')?.textContent?.includes('island') === true`
-    )
-  )
-  await main.shot('07g-library.png')
-  await main.ev(`document.querySelector('[data-testid=world-back]')?.click()`)
-  await sleep(1500)
+  // Timeline.
   await main.ev(`document.querySelector('[data-testid=world-go-timeline]')?.click()`)
   await sleep(3500)
   check(
