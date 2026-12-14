@@ -87,7 +87,7 @@ function Poster({
         <meshBasicMaterial map={tex as Texture} transparent toneMapped={false} />
       </mesh>
       {/* the pin */}
-      <mesh position={[0, BOARD.card.h / 2 - 0.05, 0.03]}>
+      <mesh position={[BOARD.card.w / 2 - 0.12, BOARD.card.h / 2 - 0.07, 0.03]}>
         <sphereGeometry args={[0.045, 10, 10]} />
         <meshStandardMaterial color="#c0392b" />
       </mesh>

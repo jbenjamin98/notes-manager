@@ -210,7 +210,7 @@ export default function TimelineScene({
 
   const motion = useRef<Motion>(newMotion())
   const body = useRef<Group>(null)
-  const st = useRef({ x: 0, heading: 0, target: frac * L })
+  const st = useRef({ x: frac * L, heading: 0, target: frac * L })
   const { camera, controls } = useThree()
 
   useFrame((_, dtRaw) => {

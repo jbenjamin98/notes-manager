@@ -257,7 +257,7 @@ export default function LibraryScene({
         maxPolar={Math.PI / 1.95}
       />
       <color attach="background" args={['#0b0805']} />
-      <ambientLight intensity={0.7} color="#ffd9a8" />
+      <ambientLight intensity={1.2} color="#ffd9a8" />
       <pointLight position={[0, 6, 2]} intensity={90} color="#ffcf8a" distance={26} />
       <pointLight position={[-7, 4, -4]} intensity={30} color="#ffb870" distance={14} />
       <pointLight position={[7, 4, -4]} intensity={30} color="#ffb870" distance={14} />
@@ -315,7 +315,7 @@ export default function LibraryScene({
           position={[0, 0.5, 0]}
           fullscreen
           style={{ pointerEvents: 'none' }}
-          zIndexRange={[30, 0]}
+          zIndexRange={[0, 0]}
         >
           <span className="absolute top-20 left-1/2 -translate-x-1/2 rounded-full bg-black/70 px-3 py-1 text-xs font-semibold text-white">
             {hover.note.title} · {hover.note.date}
@@ -350,7 +350,7 @@ export default function LibraryScene({
           />
         </mesh>
         {relics.length === 0 && (
-          <Html position={[0, 2, 0]} center zIndexRange={[5, 0]}>
+          <Html position={[0, 2, 0]} center zIndexRange={[0, 0]}>
             <span className="pointer-events-none rounded-full bg-black/50 px-2 py-0.5 text-[11px] whitespace-nowrap text-white/80">
               Insights will rest here
             </span>
@@ -383,7 +383,7 @@ export default function LibraryScene({
         >
           <Island width={12} />
         </group>
-        <Html position={[0, 2.7, 0]} center zIndexRange={[5, 0]}>
+        <Html position={[0, 2.7, 0]} center zIndexRange={[0, 0]}>
           <span className="pointer-events-none rounded-full bg-black/55 px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap text-white/90">
             Back to the island
           </span>

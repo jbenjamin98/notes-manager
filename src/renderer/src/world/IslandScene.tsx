@@ -80,13 +80,13 @@ export default function IslandScene({
     const [mx, mz] = layout.mail
     const my = ground.y(mx, mz)
     return {
-      island: goalOf([0, 12, 27], [0, 5, 0]),
+      island: goalOf([0, 10, 22], [0, 7, 0]),
       board: {
         pos: new Vector3(bx, by + 0.2, bz).addScaledVector(out, 5.4),
         target: new Vector3(bx, by, bz)
       },
       mailbox: goalOf([mx + 3.2, my + 2.6, mz + 5.2], [mx, my + 1.2, mz]),
-      stars: goalOf([0, STARS_Y + 3, 40], [0, STARS_Y, 0])
+      stars: goalOf([0, STARS_Y + 2, 27], [0, STARS_Y, 0])
     }
   }, [ground, layout])
   useEffect(() => {
@@ -125,13 +125,13 @@ export default function IslandScene({
   const gy = (p: [number, number]): number => (ground ? ground.y(p[0], p[1]) : 0)
   return (
     <>
-      <CameraStart pos={[0, 12, 27]} target={[0, 5, 0]} min={3} max={70} maxPolar={Math.PI / 1.9} />
+      <CameraStart pos={[0, 10, 22]} target={[0, 7, 0]} min={3} max={70} maxPolar={Math.PI / 1.9} />
       <color attach="background" args={['#04050d']} />
       <fog attach="fog" args={['#04050d', 60, 150]} />
       <ambientLight intensity={0.55} color="#8aa0ff" />
       <directionalLight position={[8, 14, 9]} intensity={1.3} color="#d6dcff" />
       <Aurora position={[0, 34, -55]} onClick={() => onScene('timeline')} />
-      <ConstellationField state={stars} position={[0, STARS_Y, 0]} scale={1} />
+      <ConstellationField state={stars} position={[0, STARS_Y, 0]} scale={1.35} />
       <Island onGround={setGround} />
       {ground && layout && (
         <>

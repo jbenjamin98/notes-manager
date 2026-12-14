@@ -245,6 +245,7 @@ export default function WorldApp({
     goal.current = null
     setFocusState('island')
     chat.setOpen(false)
+    chat.setNudge(null)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
   const back = useCallback(() => {
@@ -400,7 +401,12 @@ export default function WorldApp({
                   ['timeline', 'Timeline']
                 ] as const
               ).map(([id, label]) => (
-                <button key={id} data-testid={`world-go-${id}`} className={chip} onClick={() => go(id)}>
+                <button
+                  key={id}
+                  data-testid={`world-go-${id}`}
+                  className={chip}
+                  onClick={() => go(id)}
+                >
                   {label}
                 </button>
               ))}

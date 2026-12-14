@@ -19,7 +19,7 @@ const hover = {
 
 function Tag({ text, y }: { text: string; y: number }): React.JSX.Element {
   return (
-    <Html position={[0, y, 0]} center zIndexRange={[5, 0]}>
+    <Html position={[0, y, 0]} center zIndexRange={[0, 0]}>
       <span className="pointer-events-none rounded-full bg-black/55 px-2 py-0.5 text-[11px] font-semibold tracking-wide whitespace-nowrap text-white/90">
         {text}
       </span>
@@ -228,7 +228,7 @@ export function Aurora({
         />
       </mesh>
       {onClick && (
-        <Html position={[0, height * 0.7, 0]} center zIndexRange={[5, 0]}>
+        <Html position={[0, height * 0.7, 0]} center zIndexRange={[0, 0]}>
           <span className="pointer-events-none rounded-full bg-black/45 px-2 py-0.5 text-[11px] font-semibold tracking-wide whitespace-nowrap text-emerald-200">
             ✦ Timeline
           </span>
