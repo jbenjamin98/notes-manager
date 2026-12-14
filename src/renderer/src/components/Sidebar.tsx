@@ -46,7 +46,6 @@ interface Props {
   chatCount: number
   tasks: TaskItem[]
   navView: NavView | null
-  onDashboard: () => void
   onTasksPage: () => void
   onActions: () => void
   cal: CalendarStatus
@@ -291,14 +290,13 @@ function Explore({
   )
 }
 
-export type NavView = 'dashboard' | 'tasks' | 'actions' | 'calendar' | 'rollup' | 'series'
+export type NavView = 'tasks' | 'actions' | 'calendar' | 'rollup' | 'series'
 
 /** The places in the Tasks tab: overview, the full task list, the Action Center, and the calendar with its reviews. */
 function TaskLists({
   tasks,
   navView,
   actionCount,
-  onDashboard,
   onTasksPage,
   onActions,
   onCalendar,
@@ -308,7 +306,6 @@ function TaskLists({
   tasks: TaskItem[]
   navView: NavView | null
   actionCount: number
-  onDashboard: () => void
   onTasksPage: () => void
   onActions: () => void
   onCalendar: () => void
@@ -321,13 +318,9 @@ function TaskLists({
     n > 0 ? <span className={`rounded-full px-1.5 text-xs tabular-nums ${tone}`}>{n}</span> : null
   return (
     <div className="space-y-0.5 pt-2" role="navigation" aria-label="Tasks">
-      <Row active={navView === 'dashboard'} onClick={onDashboard}>
-        <CategoryIcon kind="weeks" size={16} />
-        <span className="min-w-0 flex-1 truncate">Overview</span>
-      </Row>
       <Row active={navView === 'tasks'} onClick={onTasksPage}>
         <CategoryIcon kind="tasks" size={16} />
-        <span className="min-w-0 flex-1 truncate">All Tasks</span>
+        <span className="min-w-0 flex-1 truncate">Tasks</span>
         {badge(c.mine, 'bg-hover text-muted')}
       </Row>
       <Row active={navView === 'actions'} onClick={onActions}>
@@ -447,7 +440,6 @@ export default function Sidebar(props: Props): React.JSX.Element {
             tasks={props.tasks}
             navView={props.navView}
             actionCount={props.mailAttention + props.chatCount}
-            onDashboard={props.onDashboard}
             onTasksPage={props.onTasksPage}
             onActions={props.onActions}
             onCalendar={props.onCalendar}

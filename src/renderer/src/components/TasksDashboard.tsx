@@ -1,30 +1,36 @@
+import type { ComponentProps } from 'react'
 import type { TaskItem } from '@shared/contract'
+import type { TaskFilter } from '../tasks'
 import { useNavState } from '../nav'
 import ActionCenter from './ActionCenter'
 import MiniCalendar from './MiniCalendar'
 import TasksView from './TasksView'
 
 /**
- * The Tasks front page: a small calendar, your task list (search, filter, sort, quick add) and the
- * Action Center for email, chat and what came out of meetings. Two columns (tasks on the left; on the right a calendar and the
+ * The Tasks page: your tasks (list or board, search, filters, quick add) with a side panel holding a
+ * small calendar and the Action Center for email, chat and what came out of meetings. Two columns (tasks on the left; on the right a calendar and the
  * Action Center, one open at a time), or one column when the window is narrow.
  */
 export default function TasksDashboard({
   tasks,
-  onViewAll,
+  filter,
+  onPickFilter,
   onToggle,
   onOpenNote,
   onSetDue,
+  onUpdate,
   onFlash,
   onOpenPrep,
   onOpenCalendar,
   onSettings
 }: {
   tasks: TaskItem[]
-  onViewAll: () => void
+  filter: TaskFilter
+  onPickFilter: (f: TaskFilter) => void
   onToggle: (id: string, done: boolean) => void
   onOpenNote: (path: string) => void
   onSetDue: (id: string, due: string | null) => void
+  onUpdate: ComponentProps<typeof TasksView>['onUpdate']
   onFlash: (m: string, undo?: () => void) => void
   onOpenPrep: (eventId: string) => void
   onOpenCalendar: () => void
@@ -38,12 +44,12 @@ export default function TasksDashboard({
         <main className="min-h-[28rem] @3xl:min-h-0">
           <TasksView
             tasks={tasks}
-            filter="mine"
-            dashboard
-            onViewAll={onViewAll}
+            filter={filter}
+            onPickFilter={onPickFilter}
             onToggle={onToggle}
             onOpenNote={onOpenNote}
             onSetDue={onSetDue}
+            onUpdate={onUpdate}
             onFlash={onFlash}
           />
         </main>
