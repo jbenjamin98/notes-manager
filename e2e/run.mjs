@@ -1425,12 +1425,14 @@ try {
     !(await text()).includes('Cutover moves to Dec 4')
   )
   await main.shot('07-inbox.png')
+  // A run of the intake files the seeded chat decision into a note on its own.
+  await main.ev(`window.api.invoke('inbox:refresh')`)
   await main.ev(`document.querySelector('[data-testid=ac-section-facts]')?.click()`)
-  await sleep(1000)
+  await sleep(1500)
   check(
-    'Decisions & Facts lists the decision to keep or mark not pertinent',
+    'a decision from chat is filed on its own, marked Auto, with Looks right and Undo',
     await main.ev(
-      `(()=>{const t=document.querySelector('[data-testid=facts-page]')?.innerText ?? '';return t.includes('Cutover moves to Dec 4') && t.includes('Not pertinent')})()`
+      `(()=>{const t=document.querySelector('[data-testid=filed-auto]')?.innerText ?? '';return t.includes('Cutover moves to Dec 4') && t.includes('Auto') && t.includes('Looks right') && t.includes('Undo')})()`
     )
   )
   await main.shot('07b-facts.png')
