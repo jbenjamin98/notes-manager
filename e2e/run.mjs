@@ -519,7 +519,7 @@ try {
   await sleep(700)
   check(
     'the Home button opens the tasks gauge',
-    /tasks? (due or overdue|left today)/i.test(await text()) &&
+    /nothing due today|tasks? (due or overdue|left today)/i.test(await text()) &&
       (await main.ev(
         `document.querySelector('[data-testid=nav-home]').getAttribute('aria-current')`
       )) === 'page',
@@ -681,6 +681,9 @@ try {
     /^- \[ \] Buy cake more \^t[a-z0-9]{6}$/m.test(noteFile('Buy cake'))
   )
   // a table from the toolbar, with row tools while the cursor is in it
+  await main.ev(
+    `(()=>{const p=[...document.querySelectorAll('.ProseMirror > p')].find(x=>x.innerText.includes('Plain line after'));const r=document.createRange();r.selectNodeContents(p);r.collapse(false);const g=getSelection();g.removeAllRanges();g.addRange(r);document.querySelector('.ProseMirror').focus()})()`
+  )
   await main.ev(`document.querySelector('[aria-label="Table"]').click()`)
   await sleep(400)
   check(
@@ -1123,7 +1126,7 @@ try {
   // Settings has the controls
   await main.ev(`document.querySelector('button[aria-label=Settings]').click()`)
   await sleep(700)
-  await settingsTab('Nudges and Capture')
+  await settingsTab('AI')
   await sleep(300)
   check(
     'Settings has Auto-Tagging with a never-tag list',
@@ -1654,11 +1657,16 @@ try {
   )
   await main.ev(`document.querySelector('button[aria-label=Settings]').click()`)
   await sleep(700)
-  const s = await text()
+  let s = await text()
+  await settingsTab('Advanced')
+  await sleep(300)
+  s += await text()
   check(
     'settings has time zone, backup, diagnostics',
     ['Time Zone', 'Back Up My Notes', 'Copy Diagnostics'].every((x) => s.includes(x))
   )
+  await settingsTab('Google and Mail')
+  await sleep(300)
   check(
     'settings has the Google private-script setup and health',
     (await text()).includes('private script') && (await text()).includes('Meeting notes')
