@@ -1,10 +1,18 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { Html } from '@react-three/drei'
-import { Color, Object3D, type Group, type InstancedMesh } from 'three'
+import { Html, useGLTF } from '@react-three/drei'
+import {
+  Color,
+  Object3D,
+  type BufferGeometry,
+  type Group,
+  type InstancedMesh,
+  type Mesh
+} from 'three'
 import type { NoteSummary } from '@shared/contract'
 import Agent, { type Spot } from './Agent'
 import type { AgentChat } from './chat'
+import { MODELS } from './assets'
 import { CameraStart, Island } from './common'
 import { labelTexture } from './cardTexture'
 import { hash01, LOOK } from './look'
@@ -23,6 +31,7 @@ interface Book {
   w: number
   h: number
   color: string
+  lean: number
   note: NoteSummary
 }
 
@@ -38,8 +47,8 @@ function shelve(notes: NoteSummary[], width: number): Book[] {
   let x = -width / 2 + 0.2
   let tier = TIERS - 1
   for (const n of notes) {
-    const w = 0.14 + hash01(n.id, 1) * 0.12
-    const h = 0.75 + hash01(n.id, 2) * 0.55
+    const w = 0.12 + hash01(n.id, 1) * hash01(n.id, 6) * 0.3
+    const h = 0.7 + hash01(n.id, 2) * 0.75
     if (x + w > width / 2 - 0.2) {
       x = -width / 2 + 0.2
       tier--
@@ -52,6 +61,7 @@ function shelve(notes: NoteSummary[], width: number): Book[] {
       w,
       h,
       color: pal[Math.floor(hash01(n.id, 3) * pal.length)],
+      lean: hash01(n.id, 4) > 0.85 ? (hash01(n.id, 5) - 0.5) * 0.35 : 0,
       note: n
     })
     x += w + 0.02
@@ -75,33 +85,81 @@ function Wall({
   const books = useMemo(() => shelve(notes, width), [notes, width])
   const mesh = useRef<InstancedMesh>(null)
   const tex = useMemo(() => labelTexture(title, 56, '#ffe9b0'), [title])
+  const gltf = useGLTF(MODELS.book, false)
+  const geometry = useMemo(() => {
+    let g: BufferGeometry | null = null
+    gltf.scene.traverse((o) => {
+      if (!g && (o as Mesh).isMesh) g = (o as Mesh).geometry
+    })
+    return g as BufferGeometry | null
+  }, [gltf])
+  const pull = useRef<number[]>([])
+  const hovered = useRef(-1)
+  const dummy = useMemo(() => new Object3D(), [])
+  /** Book i: standing on its shelf with the spine out; `p` (0..1) slides it forward and tips it. */
+  const place = (i: number, p: number): void => {
+    const b = books[i]
+    const o = dummy
+    o.position.set(b.x, b.y + 0.05 * p, 0.12 + 0.42 * p)
+    o.rotation.set(-0.32 * p, -Math.PI / 2, b.lean * (1 - p))
+    o.scale.set(0.5 / 1.44, b.h / 2, b.w / 0.38)
+    o.updateMatrix()
+    mesh.current!.setMatrixAt(i, o.matrix)
+  }
   useLayoutEffect(() => {
     const m = mesh.current
     if (!m) return
-    const o = new Object3D()
+    pull.current = books.map(() => 0)
     books.forEach((b, i) => {
-      o.position.set(b.x, b.y, 0)
-      o.scale.set(b.w, b.h, 0.5)
-      o.updateMatrix()
-      m.setMatrixAt(i, o.matrix)
-      m.setColorAt(i, new Color(b.color))
+      place(i, 0)
+      m.setColorAt(
+        i,
+        new Color(b.color).offsetHSL(
+          (hash01(b.note.id, 7) - 0.5) * 0.04,
+          0,
+          (hash01(b.note.id, 8) - 0.5) * 0.12
+        )
+      )
     })
     m.count = books.length
     m.instanceMatrix.needsUpdate = true
     if (m.instanceColor) m.instanceColor.needsUpdate = true
     m.computeBoundingSphere()
-  }, [books])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [books, geometry])
+  // The hovered book eases out of the shelf; the others ease back in.
+  useFrame((_, dt) => {
+    const m = mesh.current
+    if (!m) return
+    let dirty = false
+    const k = 1 - Math.exp(-dt * 14)
+    pull.current.forEach((p, i) => {
+      const goal = hovered.current === i ? 1 : 0
+      if (Math.abs(goal - p) < 0.002) {
+        if (p !== goal) {
+          pull.current[i] = goal
+          place(i, goal)
+          dirty = true
+        }
+        return
+      }
+      pull.current[i] = p + (goal - p) * k
+      place(i, pull.current[i])
+      dirty = true
+    })
+    if (dirty) m.instanceMatrix.needsUpdate = true
+  })
   return (
     <group>
       {/* frame and shelves */}
       <mesh position={[0, (TIERS * TIER) / 2, -0.32]}>
         <boxGeometry args={[width + 0.4, TIERS * TIER + 0.5, 0.2]} />
-        <meshStandardMaterial color="#3a2414" roughness={0.9} />
+        <meshStandardMaterial color="#6a4426" roughness={0.9} />
       </mesh>
       {Array.from({ length: TIERS + 1 }, (_, i) => (
         <mesh key={i} position={[0, 0.3 + i * TIER - 0.03, -0.02]}>
           <boxGeometry args={[width + 0.4, 0.07, 0.7]} />
-          <meshStandardMaterial color="#5a3818" roughness={0.8} />
+          <meshStandardMaterial color="#9a6a36" roughness={0.8} />
         </mesh>
       ))}
       <mesh position={[0, TIERS * TIER + 0.95, 0]}>
@@ -113,9 +171,11 @@ function Wall({
         args={[undefined, undefined, Math.max(1, books.length)]}
         onPointerMove={(e) => {
           e.stopPropagation()
+          hovered.current = e.instanceId ?? -1
           if (e.instanceId !== undefined) onHover(books[e.instanceId] ?? null)
         }}
         onPointerOut={() => {
+          hovered.current = -1
           onHover(null)
           document.body.style.cursor = ''
         }}
@@ -126,8 +186,12 @@ function Wall({
           if (b) onOpen(b.note.path)
         }}
       >
-        <boxGeometry args={[1, 1, 1]} />
-        <meshStandardMaterial roughness={0.7} />
+        {geometry ? (
+          <primitive object={geometry} attach="geometry" />
+        ) : (
+          <boxGeometry args={[1, 1, 1]} />
+        )}
+        <meshStandardMaterial roughness={0.55} />
       </instancedMesh>
     </group>
   )
@@ -264,19 +328,19 @@ export default function LibraryScene({
       {/* the room */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.01, 0]}>
         <planeGeometry args={[HX * 2, HZ * 2]} />
-        <meshStandardMaterial color="#4a2f1a" roughness={0.75} />
+        <meshStandardMaterial color="#7a5230" roughness={0.75} />
       </mesh>
       <mesh position={[0, 4, -HZ]}>
         <planeGeometry args={[HX * 2, WALL_H * 1.1]} />
-        <meshStandardMaterial color="#2a1a10" roughness={1} />
+        <meshStandardMaterial color="#5a3c24" roughness={1} />
       </mesh>
       <mesh position={[-HX, 4, 0]} rotation={[0, Math.PI / 2, 0]}>
         <planeGeometry args={[HZ * 2, WALL_H * 1.1]} />
-        <meshStandardMaterial color="#2a1a10" roughness={1} />
+        <meshStandardMaterial color="#5a3c24" roughness={1} />
       </mesh>
       <mesh position={[HX, 4, 0]} rotation={[0, -Math.PI / 2, 0]}>
         <planeGeometry args={[HZ * 2, WALL_H * 1.1]} />
-        <meshStandardMaterial color="#2a1a10" roughness={1} />
+        <meshStandardMaterial color="#5a3c24" roughness={1} />
       </mesh>
       <mesh position={[0, WALL_H + 0.2, 0]} rotation={[Math.PI / 2, 0, 0]}>
         <planeGeometry args={[HX * 2, HZ * 2]} />

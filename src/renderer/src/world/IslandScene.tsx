@@ -15,7 +15,7 @@ import { Aurora, Letters, Podium, TimelineDiorama } from './props'
 import QuestBoard, { BOARD_LIFT } from './QuestBoard'
 import type { SceneId, WorldItem } from './types'
 
-const BOARD_SCALE = 0.3
+const BOARD_SCALE = 0.24
 const STARS_Y = 17
 
 /** Named camera spots the page offers as buttons. */
@@ -63,7 +63,7 @@ export default function IslandScene({
       ground.near(fx, fz, 0.03, seeded(s))
     const mail = at(-0.55, 0.3, 'mail')
     const tree = at(0.6, 0.0, 'tree')
-    const board = at(0.0, -0.62, 'board')
+    const board = at(0.05, -0.3, 'board')
     const podium = at(-0.55, -0.4, 'podium')
     const dio = at(0.5, 0.5, 'dio')
     const turn = Math.atan2(-board[0], -board[1])
@@ -82,7 +82,7 @@ export default function IslandScene({
     return {
       island: goalOf([0, 10, 22], [0, 7, 0]),
       board: {
-        pos: new Vector3(bx, by + 0.1, bz).addScaledVector(out, 3.4),
+        pos: new Vector3(bx, by + 0.45, bz).addScaledVector(out, 4.3),
         target: new Vector3(bx, by, bz)
       },
       mailbox: goalOf([mx + 3.2, my + 2.6, mz + 5.2], [mx, my + 1.2, mz]),

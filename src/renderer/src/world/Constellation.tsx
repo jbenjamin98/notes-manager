@@ -1,16 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { Billboard, Line } from '@react-three/drei'
+import { Billboard, Line, useGLTF } from '@react-three/drei'
 import {
   AdditiveBlending,
   CanvasTexture,
-  ExtrudeGeometry,
-  Shape,
   SRGBColorSpace,
   type BufferGeometry,
-  type Group
+  type Group,
+  type Mesh
 } from 'three'
 import type { RelationGraph } from '@shared/contract'
+import { MODELS } from './assets'
 import { labelTexture } from './cardTexture'
 import type { ConstellationState } from './constellationData'
 import { hash01 } from './look'
@@ -134,28 +134,25 @@ function halo(): CanvasTexture {
   return haloTex
 }
 
-/** A solid n-pointed star (a few spikes make a long sharp sparkle, many make a round one). */
-function starGeometry(n: number): BufferGeometry {
-  const inner = n <= 4 ? 0.34 : n <= 6 ? 0.46 : 0.58
-  const sh = new Shape()
-  for (let i = 0; i < n * 2; i++) {
-    const a = (Math.PI * i) / n - Math.PI / 2
-    const r = i % 2 === 0 ? 1 : inner
-    const x = Math.cos(a) * r
-    const y = Math.sin(a) * r
-    if (i === 0) sh.moveTo(x, y)
-    else sh.lineTo(x, y)
-  }
-  sh.closePath()
-  const g = new ExtrudeGeometry(sh, {
-    depth: 0.5,
-    bevelEnabled: true,
-    bevelThickness: 0.2,
-    bevelSize: 0.1,
-    bevelSegments: 3
-  })
-  g.center()
-  return g
+const STAR_MODEL: Record<number, keyof typeof MODELS> = {
+  0: 'orb',
+  3: 'star-3',
+  4: 'star-4',
+  5: 'star-5',
+  6: 'star-6',
+  8: 'star-8'
+}
+
+/** The generated star for a category's spike count (the model is a unit box, centred). */
+function useStarGeometry(spikes: number): BufferGeometry | null {
+  const gltf = useGLTF(MODELS[STAR_MODEL[spikes] ?? 'orb'], false)
+  return useMemo(() => {
+    let g: BufferGeometry | null = null
+    gltf.scene.traverse((o) => {
+      if (!g && (o as Mesh).isMesh) g = (o as Mesh).geometry
+    })
+    return g
+  }, [gltf])
 }
 
 function Star({
@@ -176,7 +173,7 @@ function Star({
   const color = COLOR[node.category] ?? COLOR.topic
   const spikes = SPIKES[node.category] ?? 0
   const r = 0.55 + Math.min(node.notes, 30) * 0.045
-  const geo = useMemo(() => (spikes ? starGeometry(spikes) : null), [spikes])
+  const geo = useStarGeometry(spikes)
   const tex = useMemo(() => labelTexture(node.name, 40, '#e8ecff'), [node.name])
   useEffect(() => () => tex.dispose(), [tex])
   const body = useRef<Group>(null)
@@ -193,7 +190,7 @@ function Star({
     <meshStandardMaterial
       color={color}
       emissive={color}
-      emissiveIntensity={dim ? 0.3 : 1.3 + lit * 1.8}
+      emissiveIntensity={dim ? 0.12 : 0.45 + lit * 0.7}
       toneMapped={false}
       roughness={0.3}
       transparent
@@ -213,7 +210,6 @@ function Star({
           onPointerOver={() => (document.body.style.cursor = 'pointer')}
           onPointerOut={() => (document.body.style.cursor = '')}
         >
-          {!geo && <icosahedronGeometry args={[0.8, 1]} />}
           {mat}
         </mesh>
       </group>

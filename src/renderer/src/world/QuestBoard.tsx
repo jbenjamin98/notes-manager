@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useThree } from '@react-three/fiber'
+import { useGLTF } from '@react-three/drei'
 import { Vector3, type Group, type Texture } from 'three'
 import type { TaskItem } from '@shared/contract'
 import {
@@ -12,12 +13,20 @@ import {
   type Stage
 } from './boardLayout'
 import { labelTexture, posterTexture } from './cardTexture'
+import { MODELS } from './assets'
 
 const today = (): string => new Date().toISOString().slice(0, 10)
-const WOOD = '#6b4423'
 const DARK_WOOD = '#4a2e16'
-/** How far the board's centre is above the ground, in board units. */
-export const BOARD_LIFT = 3.9
+/**
+ * The generated board model is a unit box; its cork panel is about 1.2 x 0.8 of it, centred a
+ * little below the middle. This scales the model so that panel holds the layout (BOARD.w x h).
+ */
+const MODEL = (BOARD.w + 0.4) / 1.2
+const PANEL_Y = -0.12
+const PANEL_Z = 0.08
+/** How far the panel's centre is above the ground, in board units (the model stands on it). */
+export const BOARD_LIFT = (1 + PANEL_Y) * MODEL
+const FRONT = PANEL_Z * MODEL + 0.04
 
 function Label({
   text,
@@ -120,6 +129,8 @@ export default function QuestBoard({
   onOpen: (id: string) => void
 }): React.JSX.Element {
   const { controls } = useThree()
+  const gltf = useGLTF(MODELS['quest-board'], false)
+  const model = useMemo(() => gltf.scene.clone(true), [gltf])
   const inner = useRef<Group>(null)
   const { cards, overflow, closed } = useMemo(() => placeCards(tasks), [tasks])
   const byId = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks])
@@ -143,7 +154,7 @@ export default function QuestBoard({
     const l = inner.current!.worldToLocal(p.clone())
     return { x: l.x, y: l.y }
   }
-  const { w, h } = BOARD
+  const { w } = BOARD
 
   return (
     <group position={position} rotation={[0, turn, 0]} scale={scale}>
@@ -163,131 +174,106 @@ export default function QuestBoard({
           if (!focused) document.body.style.cursor = ''
         }}
       >
-        {/* the wooden board and its frame */}
-        <mesh position={[0, 0, -0.08]}>
-          <boxGeometry args={[w + 0.5, h + 0.5, 0.16]} />
-          <meshStandardMaterial color={WOOD} roughness={0.85} />
-        </mesh>
-        {(
-          [
-            [0, h / 2 + 0.28, w + 0.7, 0.24],
-            [0, -h / 2 - 0.28, w + 0.7, 0.24],
-            [-w / 2 - 0.28, 0, 0.24, h + 0.8],
-            [w / 2 + 0.28, 0, 0.24, h + 0.8]
-          ] as const
-        ).map(([x, y, bw, bh], i) => (
-          <mesh key={i} position={[x, y, 0.02]}>
-            <boxGeometry args={[bw, bh, 0.3]} />
+        {/* the generated wooden board: its panel sits behind the posters */}
+        <pointLight position={[0, 1, 9]} intensity={2.5} distance={14} color="#ffe2b0" />
+        <primitive object={model} position={[0, -PANEL_Y * MODEL, 0]} scale={MODEL} />
+        <group position={[0, 0, FRONT]}>
+          {/* a shelf for blocked quests, and a chest for closed ones */}
+          <mesh position={[0, BOARD.shelfY - 0.3, 0.1]}>
+            <boxGeometry args={[w - 0.4, 0.07, 0.3]} />
             <meshStandardMaterial color={DARK_WOOD} roughness={0.8} />
           </mesh>
-        ))}
-        {/* a little roof */}
-        <mesh position={[0, h / 2 + 0.62, 0.1]} rotation={[0.35, 0, 0]}>
-          <boxGeometry args={[w + 1.2, 0.14, 1.1]} />
-          <meshStandardMaterial color="#7b2d26" roughness={0.7} />
-        </mesh>
-        {/* posts down to the ground */}
-        {[-1, 1].map((s) => (
-          <mesh key={s} position={[s * (w / 2 + 0.28), -BOARD_LIFT / 2 - 0.1, 0]}>
-            <boxGeometry args={[0.26, BOARD_LIFT + 0.4, 0.26]} />
-            <meshStandardMaterial color={DARK_WOOD} roughness={0.85} />
-          </mesh>
-        ))}
-        {/* a shelf for blocked quests, and a chest for closed ones */}
-        <mesh position={[0, BOARD.shelfY - 0.3, 0.1]}>
-          <boxGeometry args={[w - 0.4, 0.07, 0.3]} />
-          <meshStandardMaterial color={DARK_WOOD} roughness={0.8} />
-        </mesh>
-        <Label
-          text="Blocked"
-          position={[-w / 2 + 0.75, BOARD.shelfY + 0.46, 0.1]}
-          width={1.3}
-          size={40}
-          color="#ffb0a0"
-        />
-        <mesh position={[0, BOARD.trayLine - 0.2, 0.25]}>
-          <boxGeometry args={[w - 0.8, 0.4, 0.5]} />
-          <meshStandardMaterial color="#5a3818" roughness={0.75} />
-        </mesh>
-        <Label
-          text={closed ? `Closed chest · ${closed}` : 'Closed chest'}
-          position={[0, BOARD.trayLine - 0.2, 0.52]}
-          width={2.6}
-          size={40}
-          color="#e8d5a0"
-        />
-        {COLUMNS.map((c, i) => (
-          <group key={c.zone}>
-            <Label text={c.label} position={[columnX(i), BOARD.colTop + 0.55, 0.06]} />
-            <mesh position={[columnX(i), BOARD.colTop - 1.7, 0.01]}>
-              <planeGeometry args={[BOARD.colW, 4.5]} />
-              <meshBasicMaterial color="#2a1608" transparent opacity={0.25} depthWrite={false} />
-            </mesh>
-          </group>
-        ))}
-        {cards.map((p, i) => {
-          const t = byId.get(p.id)
-          if (!t) return null
-          return (
-            <Poster
-              key={p.id}
-              task={t}
-              placed={p}
-              dragging={drag?.id === p.id}
-              at={drag?.id === p.id ? drag : null}
-              focused={focused}
-              tilt={((i * 37) % 11) * 0.0045 - 0.025}
-              onDown={(id, e) => {
-                if (!focused) return // the first click only zooms in
-                e.stopPropagation()
-                const ev = e as unknown as { point: Vector3 }
-                start.current = toBoard(ev.point)
-                setDrag({ id, ...start.current, moved: false })
-              }}
-            />
-          )
-        })}
-        {overflow.map((o) => (
           <Label
-            key={o.zone}
-            text={`+${o.count} more`}
-            position={[o.x, o.y, 0.12]}
-            width={1.4}
-            size={36}
-            color="#3b2610"
+            text="Blocked"
+            position={[-w / 2 + 0.75, BOARD.shelfY + 0.46, 0.1]}
+            width={1.3}
+            size={40}
+            color="#ffb0a0"
           />
-        ))}
-        {drag && (
-          // While a poster is held, a big invisible plane in front catches the pointer.
-          <mesh
-            position={[0, 0, 0.3]}
-            onPointerMove={(e) => {
-              const b = toBoard(e.point)
-              const s = start.current
-              setDrag((d) =>
-                d
-                  ? {
-                      ...d,
-                      ...b,
-                      moved: d.moved || (!!s && Math.hypot(b.x - s.x, b.y - s.y) > 0.12)
-                    }
-                  : d
-              )
-            }}
-            onPointerUp={(e) => {
-              const b = toBoard(e.point)
-              const d = drag
-              setDrag(null)
-              if (!d.moved) return onOpen(d.id)
-              const stage = stageAt(b.x, b.y)
-              const t = byId.get(d.id)
-              if (stage && t) onMove(d.id, stage)
-            }}
-          >
-            <planeGeometry args={[40, 30]} />
-            <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+          <mesh position={[0, BOARD.trayLine - 0.2, 0.25]}>
+            <boxGeometry args={[w - 0.8, 0.4, 0.5]} />
+            <meshStandardMaterial color="#5a3818" roughness={0.75} />
           </mesh>
-        )}
+          <Label
+            text={closed ? `Closed chest · ${closed}` : 'Closed chest'}
+            position={[0, BOARD.trayLine - 0.2, 0.52]}
+            width={2.6}
+            size={40}
+            color="#e8d5a0"
+          />
+          {COLUMNS.map((c, i) => (
+            <group key={c.zone}>
+              <Label text={c.label} position={[columnX(i), BOARD.colTop + 0.55, 0.06]} />
+              <mesh position={[columnX(i), BOARD.colTop - 1.7, 0.01]}>
+                <planeGeometry args={[BOARD.colW, 4.5]} />
+                <meshBasicMaterial color="#2a1608" transparent opacity={0.25} depthWrite={false} />
+              </mesh>
+            </group>
+          ))}
+          {cards.map((p, i) => {
+            const t = byId.get(p.id)
+            if (!t) return null
+            return (
+              <Poster
+                key={p.id}
+                task={t}
+                placed={p}
+                dragging={drag?.id === p.id}
+                at={drag?.id === p.id ? drag : null}
+                focused={focused}
+                tilt={((i * 37) % 11) * 0.0045 - 0.025}
+                onDown={(id, e) => {
+                  if (!focused) return // the first click only zooms in
+                  e.stopPropagation()
+                  const ev = e as unknown as { point: Vector3 }
+                  start.current = toBoard(ev.point)
+                  setDrag({ id, ...start.current, moved: false })
+                }}
+              />
+            )
+          })}
+          {overflow.map((o) => (
+            <Label
+              key={o.zone}
+              text={`+${o.count} more`}
+              position={[o.x, o.y, 0.12]}
+              width={1.4}
+              size={36}
+              color="#3b2610"
+            />
+          ))}
+          {drag && (
+            // While a poster is held, a big invisible plane in front catches the pointer.
+            <mesh
+              position={[0, 0, 0.3]}
+              onPointerMove={(e) => {
+                const b = toBoard(e.point)
+                const s = start.current
+                setDrag((d) =>
+                  d
+                    ? {
+                        ...d,
+                        ...b,
+                        moved: d.moved || (!!s && Math.hypot(b.x - s.x, b.y - s.y) > 0.12)
+                      }
+                    : d
+                )
+              }}
+              onPointerUp={(e) => {
+                const b = toBoard(e.point)
+                const d = drag
+                setDrag(null)
+                if (!d.moved) return onOpen(d.id)
+                const stage = stageAt(b.x, b.y)
+                const t = byId.get(d.id)
+                if (stage && t) onMove(d.id, stage)
+              }}
+            >
+              <planeGeometry args={[40, 30]} />
+              <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+            </mesh>
+          )}
+        </group>
       </group>
     </group>
   )

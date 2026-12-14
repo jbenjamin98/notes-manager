@@ -1,8 +1,9 @@
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { Html } from '@react-three/drei'
+import { Html, useGLTF } from '@react-three/drei'
 import { AdditiveBlending, CatmullRomCurve3, DoubleSide, Vector3, type Group } from 'three'
 import { LOOK } from './look'
+import { MODELS } from './assets'
 import type { WorldItem } from './types'
 
 const hover = {
@@ -29,8 +30,15 @@ export function Podium({
   onClick: () => void
 }): React.JSX.Element {
   const book = useRef<Group>(null)
+  const stand = useGLTF(MODELS.podium, false)
+  const open = useGLTF(MODELS['book-open'], false)
+  const standScene = useMemo(() => stand.scene.clone(true), [stand])
+  const bookScene = useMemo(() => open.scene.clone(true), [open])
   useFrame(({ clock }) => {
-    if (book.current) book.current.position.y = 1.55 + Math.sin(clock.elapsedTime * 1.4) * 0.06
+    const t = clock.elapsedTime
+    if (!book.current) return
+    book.current.position.y = 1.95 + Math.sin(t * 1.4) * 0.07
+    book.current.rotation.y = Math.sin(t * 0.5) * 0.25
   })
   return (
     <group
@@ -41,37 +49,12 @@ export function Podium({
       }}
       {...hover}
     >
-      <mesh position={[0, 0.12, 0]}>
-        <cylinderGeometry args={[0.7, 0.8, 0.24, 24]} />
-        <meshStandardMaterial color="#6d7390" roughness={0.9} />
-      </mesh>
-      <mesh position={[0, 0.7, 0]}>
-        <cylinderGeometry args={[0.32, 0.42, 1.0, 20]} />
-        <meshStandardMaterial color="#8a90ad" roughness={0.85} />
-      </mesh>
-      <mesh position={[0, 1.25, 0]} rotation={[-0.35, 0, 0]}>
-        <boxGeometry args={[1.1, 0.12, 0.8]} />
-        <meshStandardMaterial color="#9aa0bd" roughness={0.8} />
-      </mesh>
-      <group ref={book} position={[0, 1.55, 0]} rotation={[-0.35, 0, 0]}>
-        {[-1, 1].map((s) => (
-          <mesh key={s} position={[s * 0.26, 0, 0]} rotation={[0, 0, s * -0.12]}>
-            <boxGeometry args={[0.5, 0.05, 0.64]} />
-            <meshStandardMaterial
-              color="#fff3cf"
-              emissive="#ffd98a"
-              emissiveIntensity={1.4}
-              toneMapped={false}
-            />
-          </mesh>
-        ))}
-        <mesh position={[0, -0.03, 0]}>
-          <boxGeometry args={[0.06, 0.07, 0.68]} />
-          <meshStandardMaterial color="#7b2d26" />
-        </mesh>
-        <pointLight color="#ffd98a" intensity={3} distance={4} />
+      <primitive object={standScene} position={[0, 0.8, 0]} scale={0.8} />
+      <group ref={book} position={[0, 1.95, 0]}>
+        <primitive object={bookScene} scale={0.62} />
+        <pointLight color="#ffd98a" intensity={3} distance={4} position={[0, 0.5, 0]} />
       </group>
-      <Tag text="Library" y={2.3} />
+      <Tag text="Library" y={2.9} />
     </group>
   )
 }

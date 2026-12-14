@@ -452,9 +452,17 @@ export default function WorldApp({
         )}
         {scene === 'timeline' && (
           <>
-            <div className="absolute inset-x-0 bottom-4 mx-auto w-[min(40rem,calc(100%-2rem))] rounded-2xl border border-white/20 bg-black/60 px-4 py-2 text-xs text-white backdrop-blur">
-              <div className="flex items-center gap-3">
-                <span className="w-28 font-semibold tabular-nums">
+            <div className="pointer-events-none absolute inset-x-0 bottom-3 mx-auto flex w-[min(34rem,calc(100%-2rem))] flex-col items-center gap-1.5 text-xs text-white">
+              <div className="flex gap-3 text-[11px] text-white/65 drop-shadow">
+                {KINDS.map((k) => (
+                  <span key={k} className="flex items-center gap-1">
+                    <span className="h-2 w-2 rounded-full" style={{ background: KIND[k].color }} />
+                    {KIND[k].name}
+                  </span>
+                ))}
+              </div>
+              <div className="pointer-events-auto flex w-full items-center gap-3 rounded-full bg-white/10 px-4 py-1.5 ring-1 ring-white/15">
+                <span className="w-24 font-semibold tabular-nums">
                   {dateAt.toLocaleDateString(undefined, {
                     month: 'short',
                     day: 'numeric',
@@ -471,20 +479,6 @@ export default function WorldApp({
                   onChange={(e) => setFrac(Number(e.target.value) / 1000)}
                   className="min-w-0 flex-1"
                 />
-              </div>
-              <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-[11px] text-white/70">
-                <span>← → to walk, Shift to run. Drag far and the avatar runs.</span>
-                <span className="flex gap-3">
-                  {KINDS.map((k) => (
-                    <span key={k} className="flex items-center gap-1">
-                      <span
-                        className="h-2 w-2 rounded-full"
-                        style={{ background: KIND[k].color }}
-                      />
-                      {KIND[k].name}
-                    </span>
-                  ))}
-                </span>
               </div>
             </div>
             {pickedEvent && (

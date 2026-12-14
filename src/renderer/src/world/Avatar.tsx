@@ -2,15 +2,13 @@ import { useEffect, useMemo, type MutableRefObject } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { useGLTF } from '@react-three/drei'
 import {
-  AnimationClip,
   AnimationMixer,
+  AnimationClip,
   Box3,
   Euler,
   LoopRepeat,
   Quaternion,
-  QuaternionKeyframeTrack,
   Vector3,
-  VectorKeyframeTrack,
   type Bone,
   type Object3D,
   type SkinnedMesh
@@ -18,9 +16,6 @@ import {
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { MODELS } from './assets'
 import { HEIGHT, type Motion } from './motion'
-
-/** The model is in a T-pose: how far the arms come down to the sides when standing. */
-const ARM_DOWN = 1.25
 
 const q = new Quaternion()
 const e = new Euler()
@@ -33,7 +28,7 @@ const add = (b: Bone | undefined, x = 0, y = 0, z = 0): void => {
 
 /**
  * The user's rigged avatar. The skeleton plays real Walk and Run clips (moves.glb, same bones),
- * and a standing pose built from the rest pose; talking, pointing and waving are layered on top by
+ * and a standing pose taken from the first frame of the walk clip; talking, pointing and waving are layered on top by
  * turning bones a little further each frame, so the arms and hands can do much more than walk.
  */
 export default function Avatar({
@@ -61,21 +56,27 @@ export default function Avatar({
     })
     const size = box.getSize(new Vector3())
 
-    // Standing: the rest pose with the arms brought down from the T-pose.
-    const tracks: (QuaternionKeyframeTrack | VectorKeyframeTrack)[] = []
-    for (const [n, b] of Object.entries(bones)) {
-      const r = b.quaternion.clone()
-      if (n === 'LeftArm') r.multiply(new Quaternion().setFromEuler(new Euler(0, 0, -ARM_DOWN)))
-      if (n === 'RightArm') r.multiply(new Quaternion().setFromEuler(new Euler(0, 0, ARM_DOWN)))
-      tracks.push(new QuaternionKeyframeTrack(`${n}.quaternion`, [0], r.toArray()))
-    }
-    if (bones.Hips)
-      tracks.push(new VectorKeyframeTrack('Hips.position', [0], bones.Hips.position.toArray()))
-    const idle = new AnimationClip('idle', 1, tracks)
+    // Standing: the first frame of the walk clip, held (arms hang the way the animator made them).
+    const walk = moves.animations.find((c) => c.name === 'walk')!
+    // One frame of it: every track keeps just its first key.
+    const idle = new AnimationClip(
+      'idle',
+      1,
+      walk.tracks.map((tr) => {
+        const n = tr.getValueSize()
+        return new (
+          tr.constructor as new (
+            name: string,
+            times: ArrayLike<number>,
+            values: ArrayLike<number>
+          ) => typeof tr
+        )(tr.name, [0], Array.from(tr.values.slice(0, n)))
+      })
+    )
     const mixer = new AnimationMixer(root)
     const acts = {
       idle: mixer.clipAction(idle),
-      walk: mixer.clipAction(moves.animations.find((c) => c.name === 'walk')!),
+      walk: mixer.clipAction(walk),
       run: mixer.clipAction(moves.animations.find((c) => c.name === 'run')!)
     }
     for (const a of Object.values(acts)) a.setLoop(LoopRepeat, Infinity).play()
@@ -114,14 +115,14 @@ export default function Avatar({
     add(B.neck, talk * 0.05)
     if (m.talking && still > 0.5) {
       // Gestures: both hands move while it speaks, wider the more expressive it is.
-      const k = 0.35 + m.expressive * 0.9
+      const k = 0.3 + m.expressive * 0.5
       const beat = Math.sin(t * 2.3) * 0.5 + 0.5
       const g1 = Math.sin(t * 3.1) * k
       const g2 = Math.sin(t * 2.6 + 1.3) * k
-      add(B.LeftArm, 0.3 * beat * k, 0, 0.5 * k * (0.5 + 0.5 * Math.sin(t * 1.7)))
-      add(B.RightArm, 0.3 * beat * k, 0, -0.5 * k * (0.5 + 0.5 * Math.sin(t * 1.9 + 1)))
-      add(B.LeftForeArm, 0.9 * k + g1 * 0.5, 0, 0)
-      add(B.RightForeArm, 0.9 * k + g2 * 0.5, 0, 0)
+      add(B.LeftArm, 0.15 * beat * k, 0, 0.35 * k * (0.5 + 0.5 * Math.sin(t * 1.7)))
+      add(B.RightArm, 0.15 * beat * k, 0, -0.35 * k * (0.5 + 0.5 * Math.sin(t * 1.9 + 1)))
+      add(B.LeftForeArm, 0.7 * k + g1 * 0.3, 0, 0)
+      add(B.RightForeArm, 0.7 * k + g2 * 0.3, 0, 0)
       add(B.LeftHand, 0, g1 * 0.4, 0)
       add(B.RightHand, 0, g2 * 0.4, 0)
     }
