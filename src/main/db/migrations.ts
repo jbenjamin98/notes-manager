@@ -454,5 +454,13 @@ CREATE TABLE llm_events (
 );
 CREATE INDEX idx_llm_usage_feature_ts ON llm_usage(feature, ts);
 `
+  },
+  {
+    version: 15,
+    name: 'task-stage',
+    sql: `
+-- Kanban column for an open task: todo or doing (done is the checkbox).
+ALTER TABLE tasks ADD COLUMN stage TEXT NOT NULL DEFAULT 'todo';
+`
   }
 ]

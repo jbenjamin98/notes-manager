@@ -307,6 +307,8 @@ const TaskRow = z.object({
   priority: z.enum(['High', 'Medium', 'Low']).nullable(),
   estMinutes: z.number().nullable(),
   status: z.enum(['open', 'completed']),
+  /** Board column while open (done is the checkbox). */
+  stage: z.enum(['todo', 'doing']).default('todo'),
   /** Owner / due date were detected from the wording, not typed. */
   autoOwner: z.boolean(),
   autoDue: z.boolean(),
@@ -876,6 +878,15 @@ export const contract = {
   },
   'waiting:done': {
     input: z.object({ path: z.string(), line: z.string() }),
+    output: z.boolean()
+  },
+  /** Change a task's priority and/or board column (stage 'done' ticks it). */
+  'tasks:update': {
+    input: z.object({
+      id: z.string(),
+      priority: z.enum(['High', 'Medium', 'Low']).nullable().optional(),
+      stage: z.enum(['todo', 'doing', 'done']).optional()
+    }),
     output: z.boolean()
   },
   'tasks:set-due': {

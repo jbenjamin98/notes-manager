@@ -103,13 +103,13 @@ export function indexNote(db: Db, input: IndexInput): { noteId: string; tasks: n
       ).map((r) => [r.id, r])
     )
     const upsert = db.prepare(
-      `INSERT INTO tasks (id,note_id,line_hash,description,owner,is_mine,due_date,priority,est_minutes,status,completed_at,auto_owner,auto_due,source_id,source_label)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+      `INSERT INTO tasks (id,note_id,line_hash,description,owner,is_mine,due_date,priority,est_minutes,status,completed_at,auto_owner,auto_due,source_id,source_label,stage)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
        ON CONFLICT(id) DO UPDATE SET line_hash=excluded.line_hash,description=excluded.description,
          owner=excluded.owner,is_mine=excluded.is_mine,due_date=excluded.due_date,priority=excluded.priority,
          est_minutes=excluded.est_minutes,status=excluded.status,completed_at=excluded.completed_at,
          auto_owner=excluded.auto_owner,auto_due=excluded.auto_due,
-         source_id=excluded.source_id,source_label=excluded.source_label`
+         source_id=excluded.source_id,source_label=excluded.source_label,stage=excluded.stage`
     )
     const firstSeenDone = new Date(
       Math.min(Date.now(), new Date(`${noteDateIso}T12:00:00`).getTime())
@@ -145,7 +145,7 @@ export function indexNote(db: Db, input: IndexInput): { noteId: string; tasks: n
       upsert.run(
         t.id,
         noteId,
-        sha256(`${t.description}|${owner}|${due}|${t.priority}`),
+        sha256(`${t.description}|${owner}|${due}|${t.priority}|${t.stage}`),
         t.description,
         owner,
         mine.has(owner.toLowerCase()) ? 1 : 0,
@@ -157,7 +157,8 @@ export function indexNote(db: Db, input: IndexInput): { noteId: string; tasks: n
         autoOwner,
         autoDue,
         t.sourceId,
-        t.sourceLabel
+        t.sourceLabel,
+        t.stage
       )
     }
     for (const id of existing.keys()) {

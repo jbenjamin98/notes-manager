@@ -131,19 +131,30 @@ export function setFrontmatterMention(content: string, short: string, full: stri
   return lines.join('')
 }
 
-/**
- * Set or clear a task's `due:` field, located by ^id. Only that line changes; its other
- * fields are preserved (spacing around ` | ` is normalised). Null if the task isn't found.
- */
+/** Set or clear one task's due date. */
 export function setTaskDue(content: string, id: string, due: string | null): string | null {
+  return setTaskField(content, id, 'due', due)
+}
+
+/**
+ * Set (or clear, with null) one `| key:value` field on a task line (due, priority, stage...).
+ * Other fields are preserved; spacing around ` | ` is normalised. Null if the task isn't found.
+ */
+export function setTaskField(
+  content: string,
+  id: string,
+  key: 'due' | 'priority' | 'stage',
+  value: string | null
+): string | null {
   const lines = splitLines(content)
+  const re = new RegExp(`^${key}:`, 'i')
   for (let i = 0; i < lines.length; i++) {
     const t = parseTaskLine(lines[i], i)
     if (t?.id !== id) continue
     const m = /^(.*?)(\r\n|\n|\r)?$/s.exec(lines[i])!
     const body = m[1].replace(/\s\^[A-Za-z0-9]{4,12}\s*$/, '')
-    const segs = body.split(/\s+\|\s+/).filter((s) => !/^due:/i.test(s.trim()))
-    if (due) segs.push(`due:${due}`)
+    const segs = body.split(/\s+\|\s+/).filter((s) => !re.test(s.trim()))
+    if (value) segs.push(`${key}:${value}`)
     lines[i] = `${segs.join(' | ')} ^${id}${m[2] ?? ''}`
     return lines.join('')
   }

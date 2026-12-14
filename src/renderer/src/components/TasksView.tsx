@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import WaitingView from './WaitingView'
+import TaskBoard, { type BoardLanes } from './TaskBoard'
 import { useWaiting } from '../hooks'
 import SourceChip from './SourceChip'
 import CategoryIcon, { type CategoryKind } from './CategoryIcon'
@@ -341,6 +342,7 @@ export default function TasksView({
   onToggle,
   onOpenNote,
   onSetDue,
+  onUpdate,
   onFlash,
   onPickFilter,
   dashboard = false,
@@ -355,6 +357,10 @@ export default function TasksView({
   onToggle: (id: string, done: boolean) => void
   onOpenNote: (path: string) => void
   onSetDue: (id: string, due: string | null) => void
+  onUpdate?: (
+    id: string,
+    patch: { priority?: TaskItem['priority']; stage?: 'todo' | 'doing' | 'done' }
+  ) => void
   onFlash: (m: string) => void
 }): React.JSX.Element {
   const today = todayIso()
@@ -364,9 +370,21 @@ export default function TasksView({
   const [prio, setPrio] = useState<Priority>('all')
   const [query, setQuery] = useNavState('dash.query', '')
   const [sort, setSort] = useNavState<TaskSort>('dash.sort', 'due')
+  const [layout, setLayout] = useNavState<'list' | 'board'>('tasks.layout', 'list')
+  const [lanes, setLanes] = useNavState<BoardLanes>('tasks.lanes', 'none')
   const waitingCount = useWaiting().items.length
   const counts = useMemo(() => countFilters(tasks, today), [tasks, today])
-  const base = useMemo(() => applyFilter(tasks, activeFilter, today), [tasks, activeFilter, today])
+  const board = !dashboard && layout === 'board' && activeFilter !== 'waiting'
+  // The board shows every column at once, so "done" tasks join whatever open set is chosen.
+  const base = useMemo(
+    () =>
+      applyFilter(tasks, board && activeFilter === 'done' ? 'mine' : activeFilter, today).concat(
+        board && activeFilter !== 'done'
+          ? applyFilter(tasks, 'done', today).filter((t) => t.isMine)
+          : []
+      ),
+    [tasks, activeFilter, today, board]
+  )
   const shown = useMemo(() => {
     if (dashboard) return base
     let list = base
@@ -480,7 +498,24 @@ export default function TasksView({
                 )
               })}
             </div>
-            <div className="ml-auto flex min-w-48 flex-1 items-center gap-2 rounded-lg border border-line bg-field px-2.5 focus-within:border-accent sm:max-w-xs">
+            <div
+              role="group"
+              aria-label="Layout"
+              className="ml-auto flex rounded-full border border-line bg-field/70 p-0.5 text-xs font-semibold"
+            >
+              {(['list', 'board'] as const).map((l) => (
+                <button
+                  key={l}
+                  data-testid={`layout-${l}`}
+                  aria-pressed={layout === l}
+                  onClick={() => setLayout(l)}
+                  className={`rounded-full px-3 py-1 capitalize ${layout === l ? 'bg-accent-soft text-accent' : 'text-muted hover:text-fg'}`}
+                >
+                  {l}
+                </button>
+              ))}
+            </div>
+            <div className="flex min-w-48 flex-1 items-center gap-2 rounded-lg border border-line bg-field px-2.5 focus-within:border-accent sm:max-w-xs">
               <SearchIcon />
               <input
                 type="search"
@@ -603,15 +638,24 @@ export default function TasksView({
       )}
 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-10">
+        {board && onUpdate ? (
+          <TaskBoard
+            tasks={shown}
+            lanes={lanes}
+            onLanes={setLanes}
+            onOpenNote={onOpenNote}
+            onUpdate={onUpdate}
+          />
+        ) : null}
         {activeFilter === 'waiting' && <WaitingView onOpenNote={onOpenNote} onFlash={onFlash} />}
-        {activeFilter === 'waiting' && groups.length > 0 && (
+        {!board && activeFilter === 'waiting' && groups.length > 0 && (
           <p className="px-2 pt-2 pb-1 text-xs font-semibold tracking-wide text-muted uppercase">
             Older Assigned Lines in Your Notes
           </p>
         )}
-        {groups.length === 0 &&
-        activeFilter === 'waiting' &&
-        waitingCount > 0 ? null : groups.length === 0 ? (
+        {board ? null : groups.length === 0 &&
+          activeFilter === 'waiting' &&
+          waitingCount > 0 ? null : groups.length === 0 ? (
           <div className="px-4 py-10 text-center text-sm text-muted">
             <p>
               {filtering

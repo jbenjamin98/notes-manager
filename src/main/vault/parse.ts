@@ -1,6 +1,7 @@
 import { parse as parseYaml } from 'yaml'
 
 export type Priority = 'High' | 'Medium' | 'Low'
+export type TaskStage = 'todo' | 'doing'
 
 export interface ParsedTask {
   /** Inline `^id` marker, or null if not yet assigned. */
@@ -13,6 +14,8 @@ export interface ParsedTask {
   due: string | null
   priority: Priority | null
   estMinutes: number | null
+  /** Board column for an open task (`| stage:doing`); done is the checkbox. */
+  stage: TaskStage
   /** An `| @owner` / `| due:` field was typed (so nothing is inferred for it). */
   ownerExplicit: boolean
   dueExplicit: boolean
@@ -113,6 +116,7 @@ export function parseTaskLine(line: string, index: number): ParsedTask | null {
     due: null,
     priority: null,
     estMinutes: null,
+    stage: 'todo',
     ownerExplicit: false,
     dueExplicit: false,
     sourceId: src ? src[2] : null,
@@ -128,6 +132,7 @@ export function parseTaskLine(line: string, index: number): ParsedTask | null {
       t.due = /^\d{4}-\d{2}-\d{2}$/.test(s.slice(4).trim()) ? s.slice(4).trim() : null
     } else if (/^priority:/i.test(s)) t.priority = normPriority(s.slice(9))
     else if (/^est:/i.test(s)) t.estMinutes = parseEstimate(s.slice(4))
+    else if (/^stage:/i.test(s)) t.stage = /^doing|progress$/i.test(s.slice(6).trim()) ? 'doing' : 'todo'
   }
   return t.description ? t : null
 }

@@ -10,7 +10,8 @@ import {
   setFrontmatterMention,
   setFrontmatterTitle,
   setTaskChecked,
-  setTaskDue
+  setTaskDue,
+  setTaskField
 } from './edit'
 import { atomicWrite, patchFile, readText, TMP_SUFFIX } from './fsio'
 import { sha256, ulid } from './ids'
@@ -66,6 +67,7 @@ export interface TaskRow {
   priority: 'High' | 'Medium' | 'Low' | null
   estMinutes: number | null
   status: 'open' | 'completed'
+  stage: 'todo' | 'doing'
   autoOwner: boolean
   autoDue: boolean
   /** The insight this task came from (to reopen the source), and how to name it. */
@@ -82,6 +84,7 @@ export interface TaskItem {
   priority: 'High' | 'Medium' | 'Low' | null
   estMinutes: number | null
   status: 'open' | 'completed'
+  stage: 'todo' | 'doing'
   autoOwner: boolean
   autoDue: boolean
   /** The insight this task came from (to reopen the source), and how to name it. */
@@ -801,7 +804,7 @@ export class Vault {
     const rows = this.db
       .prepare(
         `SELECT t.id, t.description, t.owner, t.is_mine AS isMine, t.due_date AS due, t.priority,
-                t.est_minutes AS estMinutes, t.status, t.completed_at AS completedAt,
+                t.est_minutes AS estMinutes, t.status, t.stage, t.completed_at AS completedAt,
                 t.auto_owner AS autoOwner, t.auto_due AS autoDue,
                 t.source_id AS sourceId, t.source_label AS sourceLabel,
                 CASE WHEN n.type = 'inbox' THEN date(t.assigned_at, 'localtime')
@@ -842,6 +845,32 @@ export class Vault {
     if (!row) return false
     await this.serial(row.p, async () => {
       await patchFile(this.abs(row.p), (c) => setTaskDue(c, taskId, due))
+    })
+    await this.processFile(row.p)
+    return true
+  }
+
+  /** Change a task's priority and/or board column, straight in its source file. */
+  async updateTask(
+    taskId: string,
+    patch: { priority?: 'High' | 'Medium' | 'Low' | null; stage?: 'todo' | 'doing' | 'done' }
+  ): Promise<boolean> {
+    const row = this.db
+      .prepare(
+        'SELECT n.file_path AS p, t.status AS status FROM tasks t JOIN notes n ON n.id = t.note_id WHERE t.id = ?'
+      )
+      .get(taskId) as { p: string; status: string } | undefined
+    if (!row) return false
+    if (patch.stage === 'done') return this.setTaskDone(taskId, true)
+    if (patch.stage && row.status === 'completed') await this.setTaskDone(taskId, false)
+    await this.serial(row.p, async () => {
+      await patchFile(this.abs(row.p), (c) => {
+        let out: string | null = c
+        if (patch.priority !== undefined) out = setTaskField(out, taskId, 'priority', patch.priority)
+        if (out && patch.stage)
+          out = setTaskField(out, taskId, 'stage', patch.stage === 'doing' ? 'doing' : null)
+        return out
+      })
     })
     await this.processFile(row.p)
     return true
@@ -892,7 +921,7 @@ export class Vault {
     const rows = this.db
       .prepare(
         `SELECT t.id, t.description, t.owner, t.is_mine AS isMine, t.due_date AS due, t.priority,
-                t.est_minutes AS estMinutes, t.status, t.auto_owner AS autoOwner, t.auto_due AS autoDue,
+                t.est_minutes AS estMinutes, t.status, t.stage, t.auto_owner AS autoOwner, t.auto_due AS autoDue,
                 t.source_id AS sourceId, t.source_label AS sourceLabel
            FROM tasks t JOIN notes n ON n.id = t.note_id WHERE n.file_path = ?
           ORDER BY t.rowid`

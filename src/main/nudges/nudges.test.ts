@@ -25,6 +25,7 @@ const task = (over: Partial<TaskItem> = {}): TaskItem => ({
   status: 'open',
   autoOwner: false,
   autoDue: false,
+  stage: 'todo',
   sourceId: null,
   sourceLabel: null,
   since: '2026-11-12',

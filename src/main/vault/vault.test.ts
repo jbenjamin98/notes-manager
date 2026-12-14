@@ -344,3 +344,23 @@ describe('task source links', () => {
     expect(parseTaskLine('- [ ] Plain task', 0)!.sourceId).toBeNull()
   })
 })
+
+import { setTaskField } from './edit'
+
+describe('task stage and priority fields', () => {
+  const src = '- [ ] Ship it | due:2026-12-01 ^tstg0001\n- [ ] Other ^tstg0002\n'
+  it('sets and clears a stage, keeping other fields', () => {
+    const doing = setTaskField(src, 'tstg0001', 'stage', 'doing')!
+    expect(doing).toContain('- [ ] Ship it | due:2026-12-01 | stage:doing ^tstg0001')
+    expect(parseTaskLine(doing.split('\n')[0], 0)?.stage).toBe('doing')
+    const back = setTaskField(doing, 'tstg0001', 'stage', null)!
+    expect(back).toBe(src)
+    expect(parseTaskLine(back.split('\n')[0], 0)?.stage).toBe('todo')
+  })
+  it('replaces a priority and leaves unknown ids alone', () => {
+    const hi = setTaskField(src, 'tstg0002', 'priority', 'High')!
+    expect(hi).toContain('- [ ] Other | priority:High ^tstg0002')
+    expect(setTaskField(hi, 'tstg0002', 'priority', 'Low')!).toContain('priority:Low')
+    expect(setTaskField(src, 'nope', 'priority', 'Low')).toBeNull()
+  })
+})

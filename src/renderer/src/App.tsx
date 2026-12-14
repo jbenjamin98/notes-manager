@@ -362,6 +362,17 @@ function App(): React.JSX.Element {
     [flash]
   )
 
+  const updateTask = useCallback(
+    async (
+      id: string,
+      patch: { priority?: 'High' | 'Medium' | 'Low' | null; stage?: 'todo' | 'doing' | 'done' }
+    ) => {
+      const r = await window.api.invoke('tasks:update', { id, ...patch })
+      if (!r.ok) flash(r.error.message)
+    },
+    [flash]
+  )
+
   const [newNoteOpen, setNewNoteOpen] = useState(false)
   /** "New Note" opens the chooser: type a title, or pick a meeting. */
   const newNote = useCallback(async () => {
@@ -1031,6 +1042,7 @@ function App(): React.JSX.Element {
               onToggle={toggleTask}
               onOpenNote={open}
               onSetDue={(id, due) => void setDue(id, due)}
+              onUpdate={(id, patch) => void updateTask(id, patch)}
               onFlash={flash}
             />
           ) : view === 'dashboard' ? (

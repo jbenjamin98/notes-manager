@@ -45,6 +45,7 @@ const task = (description: string, due: string | null, noteTitle = 'Acme weekly'
   status: 'open',
   autoOwner: false,
   autoDue: false,
+  stage: 'todo',
   sourceId: null,
   sourceLabel: null,
   since: '2026-11-10',

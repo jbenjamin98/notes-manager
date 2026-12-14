@@ -15,6 +15,7 @@ export const INVOKE_CHANNELS = [
   'tasks:list',
   'tasks:quick-add',
   'tasks:set-due',
+  'tasks:update',
   'entities:list',
   'entities:vocabulary',
   'tags:vocabulary',
