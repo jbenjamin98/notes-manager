@@ -146,6 +146,16 @@ export default function WorldPage({
         onFlash('Taken out of the note.')
         load()
       },
+      capture: async (text, as) => {
+        if (as === 'task') {
+          const r = await window.api.invoke('tasks:quick-add', { text: text.slice(0, 500) })
+          if (!r.ok) throw new Error('save failed')
+          return r.data.kind === 'waiting' ? 'Added to Waiting On.' : 'Added as a task.'
+        }
+        const r = await window.api.invoke('notes:quick-note', { text })
+        if (!r.ok) throw new Error('save failed')
+        return 'Saved as a note.'
+      },
       ask: async (text) => {
         const r = await window.api.invoke('assistant:send', { text })
         if (!r.ok) throw new Error('send failed')

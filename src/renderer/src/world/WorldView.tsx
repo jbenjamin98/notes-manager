@@ -15,6 +15,7 @@ import Agent, { type Spot } from './Agent'
 import { MODELS } from './assets'
 import { Ground } from './ground'
 import { hash01, LOOK, zoneOf, type Zone } from './look'
+import MailboxCapture from './MailboxCapture'
 import type { Quality, WorldActions, WorldItem } from './types'
 
 const ISLAND_WIDTH = 18
@@ -68,20 +69,36 @@ function Prop({
   size,
   at,
   ground,
-  label
+  label,
+  onClick
 }: {
   url: string
   size: number
   at: [number, number]
   ground: Ground
   label?: string
+  onClick?: () => void
 }): React.JSX.Element {
   const gltf = useGLTF(url, false)
   const scene = useMemo(() => gltf.scene.clone(true), [gltf])
   const scale = useMemo(() => fit(scene, size), [scene, size])
   const y = ground.y(at[0], at[1])
   return (
-    <group position={[at[0], y, at[1]]} scale={scale} rotation={[0, hash01(url) * 6, 0]}>
+    <group
+      position={[at[0], y, at[1]]}
+      scale={scale}
+      rotation={[0, hash01(url) * 6, 0]}
+      onClick={
+        onClick
+          ? (e) => {
+              e.stopPropagation()
+              onClick()
+            }
+          : undefined
+      }
+      onPointerOver={onClick ? () => (document.body.style.cursor = 'pointer') : undefined}
+      onPointerOut={onClick ? () => (document.body.style.cursor = '') : undefined}
+    >
       <primitive object={scene} />
       {label && (
         <Html position={[0, size / scale + 0.4, 0]} center zIndexRange={[5, 0]}>
@@ -279,7 +296,8 @@ function Scene({
   onQuality,
   follow,
   openSignal,
-  focusRef
+  focusRef,
+  onMailbox
 }: {
   items: WorldItem[]
   actions: WorldActions
@@ -288,6 +306,7 @@ function Scene({
   follow: boolean
   openSignal: number
   focusRef: React.RefObject<Vector3 | null>
+  onMailbox: () => void
 }): React.JSX.Element {
   const [ground, setGround] = useState<Ground | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
@@ -336,7 +355,14 @@ function Scene({
         <Island onGround={setGround} />
         {ground && layout && (
           <>
-            <Prop url={MODELS.mailbox} size={2.1} at={layout.mail} ground={ground} label="Email" />
+            <Prop
+              url={MODELS.mailbox}
+              size={2.1}
+              at={layout.mail}
+              ground={ground}
+              label="Email · click to capture"
+              onClick={onMailbox}
+            />
             <Prop url={MODELS.tree} size={5} at={layout.tree} ground={ground} label="Chat" />
             {layout.spots.map((s) => (
               <group
@@ -405,6 +431,8 @@ export default function WorldView({
   )
   const [follow, setFollow] = useState(false)
   const [openSignal, setOpenSignal] = useState(0)
+  // null = closed; otherwise the text typed (or dropped) into the mailbox.
+  const [capture, setCapture] = useState<string | null>(null)
   const focus = useRef<Vector3 | null>(null)
   const setQ = (q: Quality): void => {
     setQuality(q)
@@ -414,6 +442,13 @@ export default function WorldView({
     <div
       className="relative h-full min-h-[360px] overflow-hidden rounded-2xl"
       data-testid="world-view"
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => {
+        const t = e.dataTransfer.getData('text/plain').trim()
+        if (!t) return
+        e.preventDefault()
+        setCapture(t.slice(0, 2000))
+      }}
     >
       <Canvas
         dpr={quality === 'high' ? [1, 1.75] : 1}
@@ -429,9 +464,18 @@ export default function WorldView({
           follow={follow}
           openSignal={openSignal}
           focusRef={focus}
+          onMailbox={() => setCapture((c) => c ?? '')}
         />
       </Canvas>
       <LoadingBar />
+      {capture !== null && (
+        <MailboxCapture
+          key={capture === '' ? 'new' : 'drop'}
+          initial={capture}
+          onCapture={actions.capture}
+          onClose={() => setCapture(null)}
+        />
+      )}
       <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between p-3 text-xs text-white/80">
         <Legend />
         <div className="pointer-events-auto flex gap-1.5">

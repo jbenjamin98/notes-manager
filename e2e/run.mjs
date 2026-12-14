@@ -1485,6 +1485,24 @@ try {
   await sleep(2500)
   await main.shot('07c-world.png')
   // The scene picker switches to the glass task board.
+  // Mailbox capture: text dropped on the world opens the slot; sending files it and closes it.
+  await main.ev(`(() => {
+    const dt = new DataTransfer(); dt.setData('text/plain', 'Mailbox e2e: call the vendor back')
+    document.querySelector('[data-testid=world-view]')?.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }))
+  })()`)
+  await sleep(400)
+  check(
+    'dropping text on the world opens the mailbox with that text as a task',
+    await main.ev(
+      `document.querySelector('[data-testid=mailbox-text]')?.value === 'Mailbox e2e: call the vendor back' && document.querySelector('[data-testid=mailbox-capture] [aria-pressed=true]')?.textContent === 'Task'`
+    )
+  )
+  await main.ev(`document.querySelector('[data-testid=mailbox-send]')?.click()`)
+  await sleep(2200)
+  check(
+    'sending it files it and closes the mailbox',
+    await main.ev(`!document.querySelector('[data-testid=mailbox-capture]')`)
+  )
   await main.ev(`document.querySelector('[data-testid=world-scene-tasks]')?.click()`)
   for (
     let i = 0;
