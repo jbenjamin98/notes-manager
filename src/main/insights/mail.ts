@@ -20,12 +20,12 @@ export interface MailCandidate {
  * Which threads are worth reading in full: recent, written by a person, and either unread, starred
  * or waiting on me. Bounded per run, and a thread is only read again when a new message arrives.
  */
-export function mailCandidates(db: Db, limit = 25, allow?: Set<string>): MailCandidate[] {
+export function mailCandidates(db: Db, limit = 12, allow?: Set<string>): MailCandidate[] {
   const rows = db
     .prepare(
       `SELECT id, subject, sender_email AS email, last_message_at AS lastAt, last_sender_is_me AS mine, unread, starred
          FROM email_threads
-        WHERE last_message_at >= date('now','-4 days') AND in_sent = 0 OR (starred = 1 AND last_message_at >= date('now','-14 days'))
+        WHERE last_message_at >= date('now','-3 days') AND in_sent = 0 OR (starred = 1 AND last_message_at >= date('now','-7 days'))
         ORDER BY last_message_at DESC LIMIT 200`
     )
     .all() as unknown as {
@@ -64,7 +64,7 @@ export async function insightsFromMail(
 ): Promise<number> {
   const cands = mailCandidates(
     deps.db,
-    25,
+    12,
     worthwhileThreadIds(deps.db, {}, { meAliases: deps.me() })
   )
   if (cands.length === 0) return 0

@@ -51,7 +51,7 @@ describe('reading email for insights', () => {
     add(db, 'robot', { email: 'no-reply@vendor.com' })
     add(db, 'old', { days: 20 })
     add(db, 'iwrote', { mine: 1, unread: 0 })
-    add(db, 'star', { days: 10, starred: 1 })
+    add(db, 'star', { days: 6, starred: 1 })
     expect(
       mailCandidates(db)
         .map((c) => c.id)
