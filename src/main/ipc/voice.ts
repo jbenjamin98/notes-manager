@@ -31,7 +31,7 @@ export function voiceHandlers(
           ok: false,
           message: e instanceof Error ? e.message : 'Could not learn your style.',
           guide: '',
-          counts: { email: 0, chat: 0, notes: 0 }
+          counts: { email: 0, notes: 0 }
         }
       }
     },

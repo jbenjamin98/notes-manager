@@ -4,7 +4,6 @@ import { adjustSender, levelOf, loadRepliedTo, loadWeights, scoreThread } from '
 import type { ImportanceCtx, ImportanceFacts } from './importance'
 import { applyThreads, overview, recordAction, worthwhileThreadIds } from './sync'
 import type { ThreadRecord } from './parse'
-import { signalsOf } from '../google/api'
 
 const ctx = (over: Partial<ImportanceCtx> = {}): ImportanceCtx => ({
   weights: new Map(),
@@ -85,32 +84,6 @@ describe('how much an email matters', () => {
       scoreThread(facts({ senderEmail: 'hello@shop.com' }), ctx()).score
     )
     expect(adjustSender(db, 'promo@shop.com', 3)).toBe(-3)
-  })
-
-  it('reads the headers of a thread', () => {
-    const msg = (
-      from: string,
-      h: Record<string, string>,
-      labelIds: string[] = []
-    ): { labelIds: string[]; payload: { headers: { name: string; value: string }[] } } => ({
-      labelIds,
-      payload: {
-        headers: [
-          { name: 'From', value: from },
-          ...Object.entries(h).map(([name, value]) => ({ name, value }))
-        ]
-      }
-    })
-    const s = signalsOf(
-      [
-        msg('Bot <bot@x.com>', { To: 'me@me.com', 'List-Unsubscribe': '<mailto:u@x.com>' }, [
-          'IMPORTANT'
-        ]),
-        msg('Dana <dana@acme.com>', { To: 'a@b.com', Cc: 'me@me.com' })
-      ],
-      'me@me.com'
-    )
-    expect(s).toMatchObject({ toMe: false, ccMe: true, bulk: true, important: true, msgCount: 2 })
   })
 })
 

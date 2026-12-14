@@ -12,7 +12,7 @@ const GROUPS: { title: string; hint: string; kinds: string[] }[] = [
 ]
 
 /**
- * Decisions, changes and facts pulled from meetings, email and chat. There is nothing to do about
+ * Decisions, changes and facts pulled from meetings and email. There is nothing to do about
  * them, so they are not in the Action Center: keep the ones worth remembering (they are written
  * into the note) and mark the rest not pertinent.
  */
@@ -68,7 +68,7 @@ export default function FactsPage({
         )}
         <p className={`mt-1 mb-4 text-xs text-muted`}>
           From meetings: keep the useful ones (they are saved into the note) and mark the rest not
-          pertinent. Email and chat are filed for you above.
+          pertinent. Email items are filed for you above.
         </p>
         {filed.length > 0 && (
           <section className="mb-6" data-testid="filed-auto">
@@ -79,7 +79,7 @@ export default function FactsPage({
               </span>
             </h2>
             <p className="mb-2 text-xs text-muted">
-              Knowledge from email and chat goes straight into your notes, marked{' '}
+              Knowledge from email goes straight into your notes, marked{' '}
               <mark className="rounded px-1">Auto</mark>. Edit or delete the line in the note, or
               clear the mark when it looks right.
             </p>

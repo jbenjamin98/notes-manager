@@ -1,5 +1,5 @@
 /**
- * What the app keeps from meetings, email and chat: not the messages, but the important things in
+ * What the app keeps from meetings and email: not the messages, but the important things in
  * them, each with a reference back to where it came from.
  */
 export type InsightKind =
@@ -34,14 +34,14 @@ export interface Candidate {
   evidence: string
 }
 
-export type SourceType = 'meeting' | 'email' | 'chat' | 'note'
+export type SourceType = 'meeting' | 'email' | 'note'
 
 /** Enough to reopen the origin later, and to label it for people. */
 export interface SourceInfo {
   type: SourceType
   /** Ids to reopen the origin: { eventId, notePath, threadId, space, fileId, ... }. */
   ref: Record<string, string | null>
-  /** "Chat · Priya · Nov 14" */
+  /** "Email · Priya · Nov 14" */
   label: string
   /** ISO time of the source. */
   at: string

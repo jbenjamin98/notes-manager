@@ -395,7 +395,7 @@ export function registerIpc(ctx: Ctx): void {
     },
     'mail:clear': () => {
       ctx.db.exec(
-        "DELETE FROM email_threads; DELETE FROM email_actions; DELETE FROM gmail_labels; DELETE FROM chat_messages; DELETE FROM kv WHERE key LIKE 'gmail.%' OR key LIKE 'chat.%'"
+        "DELETE FROM email_threads; DELETE FROM email_actions; DELETE FROM gmail_labels; DELETE FROM kv WHERE key LIKE 'gmail.%' OR key LIKE 'chat.%'"
       )
       ctx.gmail.touch()
       return null
@@ -443,24 +443,14 @@ export function registerIpc(ctx: Ctx): void {
       let detail: 'ok' | 'needs-auth' | 'failed' = cached?.fetched ? 'ok' : 'failed'
       if (cached && !cacheOnly && (refresh || !cached.fetched)) {
         try {
-          if (ctx.google.active()) {
-            const st = await ctx.calendar.sync()
-            detail =
-              st.state === 'needs-auth'
-                ? 'needs-auth'
-                : st.state === 'error' && !cached.fetched
-                  ? 'failed'
-                  : 'ok'
-          } else {
-            // Guests arrive with every calendar sync (both sources); nothing to fetch per event.
-            const st = await ctx.calendar.sync()
-            detail =
-              st.state === 'needs-auth'
-                ? 'needs-auth'
-                : cached.fetched || st.state !== 'error'
-                  ? 'ok'
-                  : 'failed'
-          }
+          // Guests arrive with every calendar sync; nothing to fetch per event.
+          const st = await ctx.calendar.sync()
+          detail =
+            st.state === 'needs-auth'
+              ? 'needs-auth'
+              : cached.fetched || st.state !== 'error'
+                ? 'ok'
+                : 'failed'
         } catch {
           detail = cached.fetched ? 'ok' : 'failed'
         }
@@ -486,9 +476,8 @@ export function registerIpc(ctx: Ctx): void {
     },
     'calendar:range': ({ from, to }) => buildRange(ctx.db, from, to, vault().listTasks()),
     'app:open-external': ({ url }) => {
-      // Only OpenRouter's key page, Google Cloud Console, the Apps Script site (private-script setup), and genuine Meet rooms may leave the app.
+      // Only OpenRouter's key page, the Apps Script site (private-script setup), and genuine Meet rooms may leave the app.
       if (
-        url === 'https://console.cloud.google.com/apis/credentials' ||
         url === 'https://script.google.com/' ||
         Object.values(PROVIDERS).some((p) => p.manageUrl === url)
       ) {

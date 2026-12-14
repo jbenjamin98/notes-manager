@@ -16,11 +16,11 @@ export const LOOK: Record<InsightKind, { shape: Shape; color: string; label: str
   fact: { shape: 'orb', color: '#9aa8ff', label: 'Fact' }
 }
 
-export type Zone = 'meeting' | 'email' | 'chat'
+export type Zone = 'meeting' | 'email'
 
 /** Which part of the island an insight lives in, by where it came from. */
 export const zoneOf = (sourceType: string): Zone =>
-  sourceType === 'email' ? 'email' : sourceType === 'chat' ? 'chat' : 'meeting'
+  sourceType === 'email' ? 'email' : 'meeting'
 
 /** Stable 0..1 numbers from a string, so an insight keeps its spot between visits. */
 export function hash01(s: string, salt = 0): number {

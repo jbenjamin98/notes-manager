@@ -118,12 +118,12 @@ export async function acceptInsight(
   return res
 }
 
-/** What email and chat insights are filed without a review: lasting knowledge, not things to do. */
+/** What email insights are filed without a review: lasting knowledge, not things to do. */
 export const AUTO_KINDS = ['decision', 'change', 'risk', 'question', 'fact']
 export const AUTO_MIN_CONFIDENCE = 0.6
 export const AUTO_MARK = '==Auto=='
 
-/** File new knowledge from email and chat straight into notes, marked so it can be reviewed later. */
+/** File new knowledge from email straight into notes, marked so it can be reviewed later. */
 export async function autoFileInsights(
   db: Db,
   vault: Vault,
@@ -132,7 +132,7 @@ export async function autoFileInsights(
 ): Promise<number> {
   const rows = db
     .prepare(
-      `SELECT id FROM insights WHERE status = 'new' AND source_type IN ('email','chat')
+      `SELECT id FROM insights WHERE status = 'new' AND source_type = 'email'
           AND kind IN (${AUTO_KINDS.map(() => '?').join(',')}) AND confidence >= ?
         ORDER BY coalesce(source_at, created_at) LIMIT 40`
     )
@@ -243,6 +243,5 @@ export async function sourceTarget(
   }
   if (i.sourceType === 'email' && r.threadId)
     return { ...none, thread: { id: r.threadId, subject: i.sourceLabel.split(' · ')[1] ?? '' } }
-  if (i.sourceType === 'chat') return { ...none, url: 'https://chat.google.com/' }
   return none
 }

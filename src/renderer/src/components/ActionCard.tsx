@@ -72,15 +72,6 @@ export default function ActionCard({
         )
         onChanged()
       })
-    } else if (item.kind === 'chat') {
-      void run(
-        window.api.invoke('chat:feedback', {
-          key: item.id,
-          reasons: item.conversation.reasons,
-          relevant: important
-        }),
-        important ? 'Noted: conversations like this matter.' : 'Noted: less of this.'
-      )
     } else {
       // An insight you do not want is dismissed.
       void run(window.api.invoke('inbox:dismiss', { id: item.id }), 'Dismissed.')
@@ -108,14 +99,6 @@ export default function ActionCard({
           void window.api
             .invoke('gmail:dismiss', { id: item.id, undo: true })
             .then(() => onChanged())
-      )
-    else if (item.kind === 'chat')
-      void run(
-        window.api.invoke('chat:feedback', {
-          key: item.id,
-          reasons: item.conversation.reasons,
-          relevant: false
-        })
       )
     else
       void run(
@@ -182,23 +165,6 @@ export default function ActionCard({
         )}
       </>
     )
-  } else if (item.kind === 'chat') {
-    primary = (
-      <button
-        className={btn}
-        disabled={busy}
-        onClick={() =>
-          void run(
-            window.api.invoke('tasks:quick-add', {
-              text: `Reply to ${item.conversation.lastSender || item.title} in chat`.slice(0, 200)
-            }),
-            'Added to your inbox tasks.'
-          )
-        }
-      >
-        Add task
-      </button>
-    )
   } else if (item.kind === 'insight') {
     const i = item.insight
     const label = INSIGHT_TASK.has(i.kind)
@@ -228,10 +194,7 @@ export default function ActionCard({
     >
       <div className="flex items-start gap-2.5">
         <span className="mt-0.5 shrink-0">
-          <CategoryIcon
-            kind={item.kind === 'email' ? 'inbox' : item.kind === 'chat' ? 'person' : 'review'}
-            size={22}
-          />
+          <CategoryIcon kind={item.kind === 'email' ? 'inbox' : 'review'} size={22} />
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline gap-2">

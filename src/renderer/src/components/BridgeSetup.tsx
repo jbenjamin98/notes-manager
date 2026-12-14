@@ -10,8 +10,7 @@ const primary =
 const SECTION_LABEL: Record<string, string> = {
   calendar: 'Calendar',
   mail: 'Mail',
-  meet: 'Meeting notes',
-  chat: 'Chat'
+  meet: 'Meeting notes'
 }
 
 /**
@@ -53,20 +52,12 @@ export function BridgeSetup(): React.JSX.Element {
     }
   }, [])
 
-  // Builds with the company's Google sign-in make the script an alternative, not the first step.
-  const [signInBuild, setSignInBuild] = useState(false)
   useEffect(() => {
-    void Promise.all([
-      window.api.invoke('google:bridge-status'),
-      window.api.invoke('google:api-status')
-    ]).then(([r, a]) => {
-      const builtIn = a.ok && a.data.defaultClient
-      setSignInBuild(builtIn)
-      if (r.ok) {
-        setSt(r.data)
-        setUrl(r.data.url)
-        setOpen(!r.data.configured && !builtIn)
-      }
+    void window.api.invoke('google:bridge-status').then((r) => {
+      if (!r.ok) return
+      setSt(r.data)
+      setUrl(r.data.url)
+      setOpen(!r.data.configured)
     })
   }, [])
 
@@ -117,17 +108,11 @@ export function BridgeSetup(): React.JSX.Element {
     <div className="rounded-lg border border-line p-3" data-testid="bridge-setup">
       <div className="flex items-center justify-between gap-2">
         <div>
-          <div className="text-sm font-medium">
-            {signInBuild && !st?.configured
-              ? 'Or use your own private script'
-              : 'Your Google account (private script)'}
-          </div>
+          <div className="text-sm font-medium">Your Google account (private script)</div>
           <div className="text-xs text-muted">
             {st?.configured
               ? 'Connected through your own read-only script.'
-              : signInBuild
-                ? 'Only if Sign In With Google does not work for you. About 5 minutes.'
-                : 'Calendar, mail and meeting notes, about 5 minutes to set up.'}
+              : 'Calendar, mail and meeting notes, about 5 minutes to set up.'}
           </div>
         </div>
         <button className={btn} onClick={() => setOpen(!open)}>
@@ -155,11 +140,7 @@ export function BridgeSetup(): React.JSX.Element {
                 <div>
                   <b>{r.label}</b>
                   <span className="text-xs text-muted">
-                    {r.source === 'api'
-                      ? ' · Google sign-in'
-                      : r.source === 'bridge'
-                        ? ' · Private script'
-                        : ''}
+                    {r.source === 'bridge' ? ' · Private script' : ''}
                     {r.lastAt ? ` · ${relativeTime(r.lastAt)}` : ''}
                   </span>
                 </div>

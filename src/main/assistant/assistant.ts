@@ -6,7 +6,6 @@ import { runAgent, trailText, type AgentSource } from './agent'
 import type { ToolDeps, ToolSource } from './tools'
 import type { MailBody } from '../google/mailBody'
 import { localRoute } from './local/router'
-import { chatDigestText } from '../chat/digest'
 import { quickSummary, renderQuickSummary, actionCandidates, quickFollowup } from './local/extract'
 import { z } from 'zod'
 import { EntitySuggestion } from '../../shared/contract'
@@ -54,6 +53,10 @@ import {
   resolveTask,
   type ResolveCtx
 } from './proposals'
+
+/** Between two sentences: end punctuation then a capital, but not after "Dr.", "e.g." or an initial. */
+const SENTENCE_BREAK =
+  /(?<=[.!?;])(?<!\b(?:[A-Z]|Mr|Mrs|Ms|Dr|St|vs|etc|approx|e\.g|i\.e)\.)\s+(?=[A-Z@#"'(])/
 
 /** The slice of the LLM router the assistant needs (a fake in tests). */
 export interface JsonGenerator {
@@ -158,8 +161,7 @@ const SCHEMA: Record<ActionKind, z.ZodType> = {
   'prep-brief': BriefOut,
   'week-update': WeekOut,
   'day-brief': DayOut,
-  'catch-up': CatchUpOut,
-  'chat-digest': BriefOut
+  'catch-up': CatchUpOut
 }
 
 const plain = (notice: string | null): Payload => ({
@@ -581,11 +583,13 @@ Write any text meant for the user (replies, summaries, headlines, notes to them)
     }
   }
 
-  /** No AI: each line becomes a task, parsed by the same rules as quick-add. */
+  /** No AI: each line or sentence becomes a task, parsed by the same rules as quick-add. */
   private localCapture(text: string, ctx: ResolveCtx): Proposal[] {
     return text
       .split('\n')
-      .map((l) => l.replace(/^\s*(?:[-*]|\d+[.)])\s+(?:\[[ xX]\]\s*)?/, '').trim())
+      .map((l) => l.replace(/^\s*(?:[-*]|\d+[.)])\s+(?:\[[ xX]\]\s*)?/, ''))
+      .flatMap((l) => l.split(SENTENCE_BREAK))
+      .map((l) => l.trim())
       .filter(Boolean)
       .slice(0, 8)
       .map((line) => {
@@ -877,14 +881,6 @@ Write any text meant for the user (replies, summaries, headlines, notes to them)
       weekFacts = { markdown: w.markdown, label: w.label }
     } else if (a.kind === 'day-brief') {
       text = src.day().text
-    } else if (a.kind === 'chat-digest') {
-      const d = chatDigestText(this.deps.db, this.deps.now?.() ?? new Date())
-      if (!d)
-        return [
-          put('user', LABEL[a.kind]('')),
-          put('assistant', 'Nothing in Chat needs you right now.', plain(null))
-        ]
-      text = d
     } else {
       const e = a.entityId ? src.entity(a.entityId) : null
       if (!e) return [put('assistant', 'That item is no longer in your notes.', plain(null))]
@@ -954,7 +950,6 @@ Write any text meant for the user (replies, summaries, headlines, notes to them)
       case 'summarize-note':
         return ok(render.summary(data as never))
       case 'prep-brief':
-      case 'chat-digest':
         return ok(render.brief(data as never))
       case 'day-brief':
         return ok(render.day(data as never))
@@ -1021,9 +1016,7 @@ ${f.body}`,
     // The meeting brief, catch-up and day plan are already assembled from your notes, tasks and calendar.
     return (
       this.localAction(kind, text, week) ??
-      (kind === 'prep-brief' || kind === 'catch-up' || kind === 'chat-digest'
-        ? { content: text, proposals: [] }
-        : null)
+      (kind === 'prep-brief' || kind === 'catch-up' ? { content: text, proposals: [] } : null)
     )
   }
 

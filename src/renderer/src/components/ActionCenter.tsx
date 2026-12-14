@@ -19,7 +19,7 @@ const TABS: { id: ActionBucket; label: string; hint: string }[] = [
 ]
 
 /**
- * One list for everything that wants you: email, chat and what was pulled out of meetings.
+ * One list for everything that wants you: email and what was pulled out of meetings.
  * Anything that looks unimportant is held back under Hidden, so what is shown is worth a look.
  */
 export default function ActionCenter({
@@ -37,14 +37,12 @@ export default function ActionCenter({
   const now = useNow()
 
   const load = useCallback(() => {
-    void Promise.all([
-      window.api.invoke('gmail:overview'),
-      window.api.invoke('chat:overview'),
-      window.api.invoke('inbox:list')
-    ]).then(([m, c, i]) => {
-      setConnected(m.ok || c.ok)
-      setFeed(buildFeed(m.ok ? m.data : null, c.ok ? c.data : null, i.ok ? i.data : []))
-    })
+    void Promise.all([window.api.invoke('gmail:overview'), window.api.invoke('inbox:list')]).then(
+      ([m, i]) => {
+        setConnected(m.ok)
+        setFeed(buildFeed(m.ok ? m.data : null, i.ok ? i.data : []))
+      }
+    )
   }, [])
 
   useEffect(() => {
@@ -68,7 +66,7 @@ export default function ActionCenter({
       <header className="flex items-center gap-2 px-1 pb-2">
         <span className="flex-1" />
         <button
-          title="Look through your latest meetings, mail and chat for new actions and decisions"
+          title="Look through your latest meetings and mail for new actions and decisions"
           disabled={checking}
           className="rounded-md px-2 py-0.5 text-xs text-muted hover:bg-hover hover:text-fg disabled:opacity-60"
           onClick={() => {
@@ -113,7 +111,7 @@ export default function ActionCenter({
           !connected && tab === 'needs-you' ? (
             <EmptyState
               title="Connect Google to see your mail"
-              body="Email and chat that need you show up here, ranked by how much they matter."
+              body="Email that needs you show up here, ranked by how much they matter."
               action={{ label: 'Open Settings', onClick: onSettings }}
             />
           ) : (

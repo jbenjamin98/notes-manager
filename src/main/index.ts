@@ -30,7 +30,7 @@ import { openCompose, googleFetch } from './services/google'
 import { BridgeClient } from './google/bridge'
 import { GoogleHub } from './google/hub'
 import { scheduleSelfTest } from './google/health'
-import { insightsFromChat, insightsFromMeeting, type PipelineDeps } from './insights/pipeline'
+import { insightsFromMeeting, type PipelineDeps } from './insights/pipeline'
 import { insightsFromMail } from './insights/mail'
 import { autoFileInsights } from './insights/accept'
 import { proposeRelations } from './entities/relations'
@@ -49,7 +49,6 @@ import { Assistant } from './assistant/assistant'
 import { personaFor } from '../shared/personas'
 import { parseHm } from './nudges/rules'
 import { makeSources } from './assistant/sources'
-import { GoogleConnector } from './google/connector'
 import { CaptureWindow } from './capture'
 import { initLogger } from './services/logger'
 
@@ -309,28 +308,10 @@ if (!app.requestSingleInstanceLock()) {
     })
     // Earlier versions kept a key per AI provider; only the OpenRouter sign-in is used now.
     for (const old of ['gemini', 'groq', 'openai', 'anthropic']) secrets.delete('llm.' + old)
+    // Earlier versions could also sign in to Google directly; that saved sign-in is not kept.
+    for (const old of ['google.refreshToken', 'google.clientSecret']) secrets.delete(old)
     // Set once the insight pipeline exists (it needs the AI router, which is created later).
     const hooks: { meeting?: (m: MeetingRead) => Promise<unknown> } = {}
-    const google = new GoogleConnector({
-      db,
-      secrets,
-      getSettings: () => getSettings().google,
-      onMeeting: (m) => hooks.meeting?.(m) ?? Promise.resolve(),
-      tz: () => getSettings().timezone,
-      openExternal: (u) => void shell.openExternal(u),
-      ...(process.env['NM_GOOGLE_API_BASE']
-        ? {
-            bases: Object.fromEntries(
-              ['calendar', 'gmail', 'drive', 'docs', 'chat', 'userinfo'].map((k) => [
-                k,
-                `${process.env['NM_GOOGLE_API_BASE']}/${k}`
-              ])
-            ),
-            tokenUrl: `${process.env['NM_GOOGLE_API_BASE']}/token`,
-            authUrl: `${process.env['NM_GOOGLE_API_BASE']}/auth`
-          }
-        : {})
-    })
     // Tests point the script at a local fake (NM_BRIDGE_BASE); real installs always talk to Google.
     const bridgeBase = !app.isPackaged ? process.env['NM_BRIDGE_BASE'] : undefined
     const bridge = new BridgeClient({
@@ -341,13 +322,13 @@ if (!app.requestSingleInstanceLock()) {
         : googleFetch,
       tz: () => getSettings().timezone
     })
-    const hub = new GoogleHub(google, bridge, {
+    const hub = new GoogleHub(bridge, {
       db,
       settings: () => getSettings().google,
       onMeeting: (m) => onMeeting(m)
     })
-    scheduleSelfTest(bridge, db, () => !google.active())
-    // What matters from chat, meetings and mail: read what changed, keep the insights.
+    scheduleSelfTest(bridge, db)
+    // What matters from meetings and mail: read what changed, keep the insights.
     let llmRef: LlmRouter | null = null
     let insightsRun: Promise<number> | null = null
     const insightDeps = (d: NonNullable<typeof db>): PipelineDeps => ({
@@ -367,7 +348,7 @@ if (!app.requestSingleInstanceLock()) {
       insightsRun = (async () => {
         // At most 10 model reads per run; the rest wait for the next one (and for budget headroom).
         const deps = { ...insightDeps(d), modelRuns: { left: 10 }, stats: { deferred: 0 } }
-        let n = await insightsFromChat(deps)
+        let n = 0
         if (getSettings().google.readMailBodies && hub.mailAvailable()) {
           const self = (
             d.prepare("SELECT value FROM kv WHERE key = 'gmail.selfEmail'").get() as
@@ -375,7 +356,7 @@ if (!app.requestSingleInstanceLock()) {
           )?.value
           n += await insightsFromMail(deps, (ids) => hub.mailBodies(ids), self ?? null)
         }
-        // Knowledge from email and chat is filed into notes (marked Auto), not queued for review.
+        // Knowledge from email is filed into notes (marked Auto), not queued for review.
         if (vault) await autoFileInsights(d, vault, new Date(), getSettings().meAliases)
         // Propose what the strongest links mean (works with, customer of...); the owner confirms in the 3D constellation.
         if (llmRef && getSettings().llm.enabled)
@@ -541,7 +522,6 @@ if (!app.requestSingleInstanceLock()) {
       hub,
       runInsights,
       capture: capture!,
-      google,
       notifyStatus: () => ({
         supported: Notification.isSupported(),
         shown: toastState.shown,

@@ -12,8 +12,7 @@ const RULE_LABEL: Record<NudgeItem['rule'], string> = {
   blocker: 'Blocker',
   eod: 'End of day',
   reminder: 'Reminder',
-  rollup: 'Weekly Review',
-  chat: 'Chat'
+  rollup: 'Weekly Review'
 }
 
 const localDay = (iso: string): string => new Date(iso).toLocaleDateString('en-CA')

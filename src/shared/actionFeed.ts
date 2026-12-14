@@ -1,7 +1,7 @@
-import type { ChatConversation, GmailOverview, InsightItem, ThreadItem } from './contract'
+import type { GmailOverview, InsightItem, ThreadItem } from './contract'
 
 /**
- * The Action Center's single list: email, chat and what-matters items in one shape, so they share
+ * The Action Center's single list: email and what-matters items in one shape, so they share
  * one card and one set of actions. Pure: built from what the main process already returns.
  */
 export type ActionBucket = 'needs-you' | 'waiting' | 'hidden'
@@ -23,27 +23,11 @@ export type ActionItem = {
   score: number
   /** Short "why this is here" chips. */
   reasons: string[]
-} & (
-  | { kind: 'email'; thread: ThreadItem }
-  | { kind: 'chat'; conversation: ChatConversation }
-  | { kind: 'insight'; insight: InsightItem }
-)
+} & ({ kind: 'email'; thread: ThreadItem } | { kind: 'insight'; insight: InsightItem })
 
 export interface Feed {
   items: ActionItem[]
   counts: Record<ActionBucket, number>
-}
-
-const CHAT_WHY: Record<string, string> = {
-  dm: 'Direct message',
-  mention: 'Mentioned you',
-  'reply-to-me': 'Replied to you',
-  question: 'Asks something',
-  deadline: 'Has a deadline',
-  topic: 'About your work',
-  frequent: 'Someone you talk to',
-  recent: 'Recent',
-  unanswered: 'Unanswered'
 }
 
 const KIND_WHY: Record<InsightItem['kind'], string> = {
@@ -90,11 +74,7 @@ export function buildReview(insights: InsightItem[]): ActionItem[] {
 
 const rank = (l: ActionLevel): number => (l === 'important' ? 2 : l === 'maybe' ? 1 : 0)
 
-export function buildFeed(
-  mail: GmailOverview | null,
-  chat: { conversations: ChatConversation[] } | null,
-  insights: InsightItem[]
-): Feed {
+export function buildFeed(mail: GmailOverview | null, insights: InsightItem[]): Feed {
   const items: ActionItem[] = []
   const seen = new Set<string>()
   const email = (t: ThreadItem, bucket: ActionBucket): void => {
@@ -123,26 +103,6 @@ export function buildFeed(
     for (const t of g.threads) if (!t.taskAdded) email(t, 'needs-you')
   for (const t of mail?.needsReply ?? []) email(t, 'waiting')
   for (const t of mail?.hidden ?? []) email(t, 'hidden')
-
-  for (const c of chat?.conversations ?? []) {
-    const bucket: ActionBucket =
-      c.bucket === 'needs-you' ? 'needs-you' : c.bucket === 'waiting' ? 'waiting' : 'hidden'
-    items.push({
-      kind: 'chat',
-      key: `chat:${c.key}`,
-      id: c.key,
-      bucket,
-      title: c.title,
-      snippet: c.lastText,
-      from: c.lastFromMe ? c.title : c.lastSender,
-      when: c.lastAt,
-      unread: bucket === 'needs-you',
-      level: c.bucket === 'needs-you' ? 'important' : c.bucket === 'fyi' ? 'maybe' : 'noise',
-      score: c.score,
-      reasons: c.reasons.map((r) => CHAT_WHY[r] ?? r).slice(0, 3),
-      conversation: c
-    })
-  }
 
   for (const i of insights) {
     if (i.status !== 'new' || PASSIVE_KINDS.has(i.kind)) continue

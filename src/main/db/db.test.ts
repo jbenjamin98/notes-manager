@@ -66,3 +66,42 @@ describe('backup before upgrading', () => {
     }
   })
 })
+
+describe('removing Google Chat', () => {
+  it('upgrades a database that holds chat data, and keeps everything else', async () => {
+    const { mkdtempSync, rmSync } = await import('node:fs')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    const { DatabaseSync } = await import('node:sqlite')
+    const { openDb } = await import('./index')
+    const { MIGRATIONS } = await import('./migrations')
+    const dir = mkdtempSync(join(tmpdir(), 'nm-nochat-'))
+    try {
+      const file = join(dir, 'index.db')
+      const old = new DatabaseSync(file)
+      for (const m of MIGRATIONS.filter((x) => x.version <= 20)) old.exec(m.sql)
+      old.exec('PRAGMA user_version = 20')
+      const insight = (id: string, type: string): string =>
+        "('" + id + "','ask','t',0.8,'" + type + "','{}','l','','" + id + "')"
+      old.exec(
+        'INSERT INTO insights (id, kind, text, confidence, source_type, source_ref, source_label, source_snippet, dedupe_key) VALUES ' +
+          insight('c', 'chat') +
+          ',' +
+          insight('e', 'email')
+      )
+      old.close()
+      const db = openDb(file)
+      expect(db.prepare('SELECT id FROM insights').all()).toEqual([{ id: 'e' }])
+      expect(db.prepare("SELECT name FROM sqlite_master WHERE name LIKE 'chat_%'").all()).toEqual(
+        []
+      )
+      db.close()
+    } finally {
+      try {
+        rmSync(dir, { recursive: true, force: true })
+      } catch {
+        /* Windows may still hold the file; the temp folder is disposable */
+      }
+    }
+  })
+})

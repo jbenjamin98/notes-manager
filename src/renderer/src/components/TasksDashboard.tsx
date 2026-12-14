@@ -8,7 +8,7 @@ import TasksView from './TasksView'
 
 /**
  * The Tasks page: your tasks (list or board, search, filters, quick add) with a side panel holding a
- * small calendar and the Action Center for email, chat and what came out of meetings. Two columns (tasks on the left; on the right a calendar and the
+ * small calendar and the Action Center for email and what came out of meetings. Two columns (tasks on the left; on the right a calendar and the
  * Action Center, one open at a time), or one column when the window is narrow.
  */
 export default function TasksDashboard({

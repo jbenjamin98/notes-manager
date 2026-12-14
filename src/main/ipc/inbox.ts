@@ -18,7 +18,6 @@ import {
   setStatus as setInsightStatus,
   type InsightRow
 } from '../insights/store'
-import { triage, recordFeedback, topicMatcher } from '../chat/triage'
 import { ownerIsMe } from '../waiting/waiting'
 import { getSettings } from '../services/settings'
 import type { Ctx, Handlers } from './types'
@@ -53,9 +52,6 @@ export function inboxHandlers(
   | 'inbox:filed-reviewed'
   | 'inbox:filed-undo'
   | 'insights:for-entity'
-  | 'chat:overview'
-  | 'chat:feedback'
-  | 'chat:set-mode'
 > {
   const vault = (): Vault => {
     const v = ctx.getVault()
@@ -65,13 +61,10 @@ export function inboxHandlers(
 
   return {
     'insights:analyze': ({ days }) => vault().insights(days),
-    // Knowledge from email and chat is filed on its own (see "inbox:filed"); only the rest is reviewed.
+    // Knowledge from email is filed on its own (see "inbox:filed"); only the rest is reviewed.
     'inbox:list': () =>
       listInsights(ctx.db, 'new')
-        .filter(
-          (i) =>
-            !(AUTO_KINDS.includes(i.kind) && (i.sourceType === 'email' || i.sourceType === 'chat'))
-        )
+        .filter((i) => !(AUTO_KINDS.includes(i.kind) && i.sourceType === 'email'))
         .map((i) => toItem(i, getSettings().meAliases)),
     'inbox:filed': () => listFiled(ctx.db, vault()),
     'inbox:filed-reviewed': async ({ id }) => {
@@ -113,52 +106,6 @@ export function inboxHandlers(
     },
     'inbox:refresh': async () => ({ added: await ctx.runInsights() }),
     'insights:for-entity': ({ name }) =>
-      insightsFor(ctx.db, name).map((i) => toItem(i, getSettings().meAliases)),
-    'chat:overview': () => {
-      const db = ctx.db
-      const t = triage(db, { topicHit: topicMatcher(db) })
-      const spaces = (
-        db
-          .prepare('SELECT space, name, type, mode FROM chat_spaces ORDER BY last_at DESC')
-          .all() as {
-          space: string
-          name: string
-          type: string
-          mode: 'auto' | 'track' | 'mentions' | 'ignore'
-        }[]
-      ).slice(0, 200)
-      const api = ctx.google.active()
-      return {
-        conversations: t.conversations
-          .filter((c) => c.bucket !== 'noise' || c.score >= 2)
-          .slice(0, 80),
-        commitments: t.commitments.slice(-20).map((c) => ({
-          convKey: c.convKey,
-          spaceName: c.spaceName,
-          text: c.text,
-          at: c.at
-        })),
-        spaces,
-        source: api
-          ? ('api' as const)
-          : ctx.bridge.configured()
-            ? ('bridge' as const)
-            : ('none' as const),
-        complete: api,
-        lastAt:
-          (
-            db.prepare("SELECT value FROM kv WHERE key = 'chat.lastAt'").get() as
-              { value: string } | undefined
-          )?.value ?? null
-      }
-    },
-    'chat:feedback': ({ key, reasons, relevant }) => {
-      recordFeedback(ctx.db, key, reasons, relevant)
-      return null
-    },
-    'chat:set-mode': ({ space, mode }) => {
-      ctx.db.prepare('UPDATE chat_spaces SET mode = ? WHERE space = ?').run(mode, space)
-      return null
-    }
+      insightsFor(ctx.db, name).map((i) => toItem(i, getSettings().meAliases))
   }
 }

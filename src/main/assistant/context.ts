@@ -203,7 +203,7 @@ export function gatherContext(
     })
   }
 
-  // Insights from meetings, mail and chat (actions, decisions, risks...).
+  // Insights from meetings and mail (actions, decisions, risks...).
   try {
     const rows = db
       .prepare(

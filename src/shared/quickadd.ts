@@ -71,6 +71,7 @@ export function parseQuickAdd(input: string, now: Date = new Date()): QuickTask 
   }
 
   const description = text
+    .replace(/[\s.,;]+$/, '')
     .replace(/\s+(by|on|due|before|until|for)\s*$/i, ' ') // dangling "by" left behind by the date
     .replace(/\|/g, '/') // pipes would break the inline task syntax
     .replace(/\s+/g, ' ')

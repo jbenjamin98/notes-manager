@@ -1,31 +1,29 @@
 import { useNavState } from '../nav'
 import ActionCenter from './ActionCenter'
-import ChatView from './ChatView'
 import EmailView from './EmailView'
 import FactsPage from './FactsPage'
 import type { GmailOverview, GmailStatus } from '@shared/contract'
 
-export type ActionsSection = 'act' | 'facts' | 'mail' | 'chat'
+export type ActionsSection = 'act' | 'facts' | 'mail'
 
 const SECTIONS: { id: ActionsSection; label: string; hint: string }[] = [
-  { id: 'act', label: 'Needs action', hint: 'Mail, chat and meeting follow-ups that want you.' },
+  { id: 'act', label: 'Needs action', hint: 'Mail and meeting follow-ups that want you.' },
   {
     id: 'facts',
     label: 'Decisions & facts',
-    hint: 'Things worth knowing. Email and chat ones are filed for you.'
+    hint: 'Things worth knowing. Email ones are filed for you.'
   },
   {
     id: 'mail',
     label: 'Email',
     hint: 'Every email thread that wants a reply, starred or labelled for follow-up.'
-  },
-  { id: 'chat', label: 'Chat', hint: 'Google Chat conversations ranked by how much they need you.' }
+  }
 ]
 
 /**
- * The one place for everything found in your mail, chat and meetings: what needs you (ranked, with
+ * The one place for everything found in your mail and meetings: what needs you (ranked, with
  * the unimportant held back under Hidden) and the decisions and facts worth keeping. The fuller
- * mail and chat pages are one click away from the header.
+ * mail page is one click away from the header.
  */
 export default function ActionsPage({
   onFlash,
@@ -50,13 +48,13 @@ export default function ActionsPage({
           <h1 className="text-2xl font-semibold tracking-tight">Action Center</h1>
         </div>
         <p className="mt-1 text-xs text-muted">
-          Email, chat and meeting follow-ups that need you, most important first. Mark what matters
-          and it learns.
+          Email and meeting follow-ups that need you, most important first. Mark what matters and it
+          learns.
         </p>
         <div
           role="group"
           aria-label="Action Center sections"
-          className="mt-3 inline-grid grid-cols-4 gap-1 rounded-full border border-line bg-field/70 p-0.5 text-xs font-semibold"
+          className="mt-3 inline-grid grid-cols-3 gap-1 rounded-full border border-line bg-field/70 p-0.5 text-xs font-semibold"
         >
           {SECTIONS.map((s) => (
             <button
@@ -77,7 +75,7 @@ export default function ActionsPage({
           <ActionCenter onFlash={onFlash} onSettings={onSettings} />
         ) : section === 'facts' ? (
           <FactsPage embedded onFlash={onFlash} />
-        ) : section === 'mail' ? (
+        ) : (
           <div className="h-full overflow-y-auto pb-6" data-testid="mail-section">
             <EmailView
               embedded
@@ -88,10 +86,6 @@ export default function ActionsPage({
               onSettings={onSettings}
               onFlash={onFlash}
             />
-          </div>
-        ) : (
-          <div className="h-full overflow-y-auto pb-6" data-testid="chat-section">
-            <ChatView embedded onSettings={onSettings} />
           </div>
         )}
       </div>

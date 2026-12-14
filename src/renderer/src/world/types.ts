@@ -7,7 +7,7 @@ export interface WorldItem {
   id: string
   kind: InsightKind
   text: string
-  sourceType: 'meeting' | 'email' | 'chat' | 'note'
+  sourceType: 'meeting' | 'email' | 'note'
   sourceLabel: string
   due: string | null
   owner: string | null

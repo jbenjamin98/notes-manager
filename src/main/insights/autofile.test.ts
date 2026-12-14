@@ -15,7 +15,7 @@ const NOW = new Date('2026-11-16T10:00:00')
 const row = (id: string, kind: string, type: string, conf: number): string =>
   `('${id}','${kind}','Text of ${id}',null,null,${conf},'${type}','{}','Email · ${id} · Nov 14','','2026-11-14T15:00:00Z','k${id}')`
 
-describe('filing knowledge from email and chat without a review', () => {
+describe('filing knowledge from email without a review', () => {
   it('files decisions and facts with an Auto mark, leaves actions and meeting items alone', async () => {
     const root = mkdtempSync(join(tmpdir(), 'nm-auto-'))
     dirs.push(root)
@@ -26,7 +26,7 @@ describe('filing knowledge from email and chat without a review', () => {
       `INSERT INTO insights (id, kind, text, owner, due, confidence, source_type, source_ref, source_label, source_snippet, source_at, dedupe_key)
        VALUES ${[
          row('d1', 'decision', 'email', 0.9),
-         row('f1', 'fact', 'chat', 0.7),
+         row('f1', 'fact', 'email', 0.7),
          row('low', 'risk', 'email', 0.4),
          row('a1', 'ask', 'email', 0.9),
          row('m1', 'decision', 'meeting', 0.9)

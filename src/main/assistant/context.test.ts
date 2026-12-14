@@ -29,7 +29,7 @@ function fixture(): ReturnType<typeof openDb> {
   ).run()
   db.prepare(
     `INSERT INTO insights (id, kind, text, owner, due, confidence, source_type, source_ref, source_label, source_snippet, source_at, dedupe_key)
-     VALUES ('i1','risk','Acme firewall rules are late','Priya Shah',NULL,0.8,'chat','{}','Chat · Priya · Nov 14','','2026-11-14T15:00:00Z','k1')`
+     VALUES ('i1','risk','Acme firewall rules are late','Priya Shah',NULL,0.8,'email','{}','Chat · Priya · Nov 14','','2026-11-14T15:00:00Z','k1')`
   ).run()
   return db
 }

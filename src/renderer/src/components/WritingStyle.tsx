@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 
 /**
  * How the Co-Pilot writes: like you. It learns a short style guide from what you wrote yourself
- * (your notes, the email you sent, your chat messages) and uses it for every reply and draft.
+ * (your notes, the email you sent) and uses it for every reply and draft.
  * The guide is plain text you can edit; the writing it learned from is read once and never stored.
  */
 export default function WritingStyle(): React.JSX.Element {
@@ -51,7 +51,7 @@ export default function WritingStyle(): React.JSX.Element {
       const c = r.data.counts
       setNote({
         ok: true,
-        text: `Learned from ${c.email} emails, ${c.chat} chat messages and ${c.notes} notes.`
+        text: `Learned from ${c.email} emails and ${c.notes} notes.`
       })
     } else setNote({ ok: false, text: r.ok ? r.data.message : 'Could not learn your style.' })
   }
@@ -68,8 +68,8 @@ export default function WritingStyle(): React.JSX.Element {
     <div className="space-y-3" data-testid="writing-style">
       <p className="text-sm text-muted">
         The Co-Pilot is your avatar, and it writes the way you do. It learns your style from your
-        own notes, the email you sent and your chat messages (read once, never stored), and adapts
-        to the channel and who it is for. Edit the guide below any time; your edits are kept.
+        own notes and the email you sent (read once, never stored), and adapts to the channel and
+        who it is for. Edit the guide below any time; your edits are kept.
       </p>
       <textarea
         aria-label="Writing style guide"

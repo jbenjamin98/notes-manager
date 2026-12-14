@@ -149,9 +149,11 @@ export class NudgeEngine {
         }
       }
     }
-    this.db.exec(
-      `DELETE FROM nudges WHERE created_at < datetime('now','-${RETENTION_DAYS} days') AND NOT (rule = 'reminder' AND status = 'snoozed')`
-    )
+    this.db
+      .prepare(
+        "DELETE FROM nudges WHERE created_at < ? AND NOT (rule = 'reminder' AND status = 'snoozed')"
+      )
+      .run(new Date(real.getTime() - RETENTION_DAYS * 86_400_000).toISOString())
     if (created.length) {
       this.deps.onNew?.(created)
       this.deps.onChanged?.()

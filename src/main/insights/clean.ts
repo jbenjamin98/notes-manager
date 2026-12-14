@@ -1,5 +1,5 @@
 /**
- * Getting the useful text out of raw mail, chat and meeting notes: no quoted replies, signatures,
+ * Getting the useful text out of raw mail and meeting notes: no quoted replies, signatures,
  * footers or boilerplate, then split into sentences.
  */
 const FOOTER =
@@ -24,14 +24,6 @@ export function cleanEmail(raw: string): string {
   return out
     .join('\n')
     .replace(/\n{3,}/g, '\n\n')
-    .trim()
-}
-
-/** Chat text: mentions flattened, emoji-only noise dropped. */
-export function cleanChat(raw: string): string {
-  return raw
-    .replace(/<users\/\d+>/g, '@someone')
-    .replace(/\s+/g, ' ')
     .trim()
 }
 

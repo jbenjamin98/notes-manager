@@ -16,7 +16,7 @@ export type ConnState =
 export type ConnAction = 'setup' | 'sign-in' | 'copy-script' | 'refresh' | null
 
 export interface Connection {
-  source: 'api' | 'bridge' | 'none'
+  source: 'bridge' | 'none'
   state: ConnState
   /** Short status for the sidebar ("Synced 5 min ago", "Google not set up"). */
   label: string
@@ -29,10 +29,6 @@ export interface Connection {
 }
 
 export interface ConnInputs {
-  apiActive: boolean
-  /** The Google sign-in was revoked or expired and the user has not signed in again yet. */
-  apiRevoked?: boolean
-  apiEmail: string | null
   bridgeUrl: string
   hasToken: boolean
   selfTest: { code: string | null; message: string | null; email: string | null } | null
@@ -44,9 +40,8 @@ const QUOTA = /quota|rate.?limit|slow(ing)? down|try again in a minute|busy/i
 
 export function connectionState(i: ConnInputs): Connection {
   const lastSyncAt = [i.cal.lastSyncAt, i.mail.lastSyncAt].filter(Boolean).sort().pop() ?? null
-  const revoked = !!i.apiRevoked && !i.apiActive
-  const source = i.apiActive || revoked ? 'api' : i.bridgeUrl.trim() ? 'bridge' : 'none'
-  const email = i.apiActive ? i.apiEmail : (i.selfTest?.email ?? null)
+  const source = i.bridgeUrl.trim() ? 'bridge' : 'none'
+  const email = i.selfTest?.email ?? null
   const base = { source, email, lastSyncAt } as const
   const r = (
     state: ConnState,
@@ -65,56 +60,41 @@ export function connectionState(i: ConnInputs): Connection {
       'Set Up Google'
     )
 
-  if (source === 'bridge') {
-    if (!i.hasToken)
-      return r(
-        'missing-key',
-        'Script key missing',
-        'The script address is saved, but this computer no longer has its key. Copy the script again, paste it over the old one and deploy a new version.',
-        'copy-script',
-        'Copy Script Again'
-      )
-    const code = i.selfTest?.code ?? null
-    if (code === 'bad-token')
-      return r(
-        'missing-key',
-        'Script key does not match',
-        'The deployed script has a different key from this computer. Copy the script again and deploy a new version.',
-        'copy-script',
-        'Copy Script Again'
-      )
-    if (code === 'needs-update')
-      return r(
-        'needs-update',
-        'Script out of date',
-        (i.selfTest?.message ?? 'The script is older than this app.') +
-          ' Copy it again and deploy a new version.',
-        'copy-script',
-        'Copy Script Again'
-      )
-  }
-
-  if (revoked)
+  if (!i.hasToken)
     return r(
-      'needs-login',
-      'Sign in to Google',
-      'Your Google sign-in has expired. Sign in again; your data is kept meanwhile.',
-      'sign-in',
-      'Sign In to Google'
+      'missing-key',
+      'Script key missing',
+      'The script address is saved, but this computer no longer has its key. Copy the script again, paste it over the old one and deploy a new version.',
+      'copy-script',
+      'Copy Script Again'
+    )
+  const code = i.selfTest?.code ?? null
+  if (code === 'bad-token')
+    return r(
+      'missing-key',
+      'Script key does not match',
+      'The deployed script has a different key from this computer. Copy the script again and deploy a new version.',
+      'copy-script',
+      'Copy Script Again'
+    )
+  if (code === 'needs-update')
+    return r(
+      'needs-update',
+      'Script out of date',
+      (i.selfTest?.message ?? 'The script is older than this app.') +
+        ' Copy it again and deploy a new version.',
+      'copy-script',
+      'Copy Script Again'
     )
 
   const states = [i.cal.state, i.mail.state]
   if (states.includes('syncing')) return r('syncing', 'Syncing…', 'Reading your calendar and mail.')
 
-  const needsLogin =
-    states.includes('needs-auth') || (source === 'bridge' && i.selfTest?.code === 'needs-login')
-  if (needsLogin)
+  if (states.includes('needs-auth') || i.selfTest?.code === 'needs-login')
     return r(
       'needs-login',
       'Sign in to Google',
-      source === 'api'
-        ? 'Your Google sign-in has expired. Sign in again; your data is kept meanwhile.'
-        : 'The script could not reach your Google account from this app. Sign in to Google in the window that opens, then refresh.',
+      'The script could not reach your Google account from this app. Sign in to Google in the window that opens, then refresh.',
       'sign-in',
       'Sign In to Google'
     )
@@ -134,9 +114,7 @@ export function connectionState(i: ConnInputs): Connection {
   return r(
     'ok',
     lastSyncAt ? 'Synced' : 'Connected',
-    source === 'api'
-      ? `Signed in${email ? ` as ${email}` : ''} with Google.`
-      : `Connected through your private script${email ? ` (${email})` : ''}.`,
+    `Connected through your private script${email ? ` (${email})` : ''}.`,
     'refresh',
     'Refresh Now'
   )

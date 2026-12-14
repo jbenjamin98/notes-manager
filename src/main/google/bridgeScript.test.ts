@@ -14,11 +14,9 @@ interface Fakes {
   events?: object[]
   threads?: Record<string, object>
   threadIds?: string[]
-  chatThreadIds?: string[]
   historyThrows?: boolean
   docs?: { id: string; name: string; created: Date }[]
   docText?: Record<string, string>
-  sheet?: unknown[][] | null
   calendarThrows?: boolean
   activeEmail?: string
   effectiveEmail?: string
@@ -84,11 +82,8 @@ function load(f: Fakes = {}): (params: Record<string, string>) => any {
           })
         },
         Threads: {
-          list: (_u: string, o: { q: string }) => ({
-            threads: (/chat-noreply/.test(o.q)
-              ? (f.chatThreadIds ?? [])
-              : (f.threadIds ?? Object.keys(f.threads ?? {}))
-            ).map((id) => ({ id }))
+          list: () => ({
+            threads: (f.threadIds ?? Object.keys(f.threads ?? {})).map((id) => ({ id }))
           })
         },
         History: {
@@ -127,11 +122,7 @@ function load(f: Fakes = {}): (params: Record<string, string>) => any {
             return { getId: () => d.id, getName: () => d.name, getDateCreated: () => d.created }
           }
         }
-      },
-      getFilesByName: () => ({ hasNext: () => !!f.sheet, next: () => ({}) })
-    },
-    SpreadsheetApp: {
-      open: () => ({ getSheets: () => [{ getDataRange: () => ({ getValues: () => f.sheet }) }] })
+      }
     },
     console
   }
@@ -164,6 +155,43 @@ const msg = (
 })
 
 describe('Apps Script bridge (the real Code.gs)', () => {
+  it('mail: says whether a thread was sent to me or only copied, and whether it is bulk', () => {
+    const note = (from: string, headers: Record<string, string>, labels: string[]): object => ({
+      id: from,
+      labelIds: labels,
+      snippet: 'snip',
+      internalDate: String(Date.UTC(2026, 10, 13)),
+      payload: {
+        headers: Object.entries({ From: from, Subject: 'S', ...headers }).map(([name, value]) => ({
+          name,
+          value
+        }))
+      }
+    })
+    const r = load({
+      threads: {
+        t1: {
+          id: 't1',
+          messages: [
+            note(
+              'Bot <bot@x.com>',
+              { To: 'me@example.com', 'List-Unsubscribe': '<mailto:u@x.com>' },
+              ['IMPORTANT']
+            ),
+            note('Dana <dana@acme.com>', { To: 'a@b.com', Cc: 'me@example.com' }, [])
+          ]
+        }
+      }
+    })({ action: 'mail', token: TOKEN })
+    expect(r.rows[0].signals).toMatchObject({
+      toMe: false,
+      ccMe: true,
+      bulk: true,
+      important: true,
+      msgCount: 2
+    })
+  })
+
   it('refuses anything without the token, or from another user, or unknown actions', () => {
     const get = load()
     expect(get({ action: 'ping' })).toEqual({ ok: false, error: 'bad-token' })
@@ -181,7 +209,7 @@ describe('Apps Script bridge (the real Code.gs)', () => {
   it('ping reports version, contract and who it runs as', () => {
     expect(load()({ action: 'ping', token: TOKEN })).toMatchObject({
       ok: true,
-      version: 8,
+      version: 9,
       contract: 1,
       email: 'Me@Example.com'
     })
@@ -367,79 +395,20 @@ describe('Apps Script bridge (the real Code.gs)', () => {
     ).toEqual(['F2'])
   })
 
-  it('chat (partial by design): notification emails and the optional flow sheet become messages', () => {
-    const get = load({
-      chatThreadIds: ['c1', 'c2'],
-      threads: {
-        c1: {
-          id: 'c1',
-          messages: [
-            msg(
-              'n1',
-              'Google Chat <chat-noreply@google.com>',
-              'Priya Nair: can you review the budget by 3?',
-              ['INBOX'],
-              1763047620000,
-              'can you review the budget by 3?'
-            )
-          ]
-        },
-        c2: {
-          id: 'c2',
-          messages: [
-            msg(
-              'n2',
-              'Google Chat <chat-noreply@google.com>',
-              'Joe Cardone mentioned you in Cutover Team',
-              ['INBOX'],
-              1763051220000,
-              '@Jacob the rules are late'
-            )
-          ]
-        }
-      },
-      sheet: [
-        ['time', 'space', 'sender', 'text', 'mentioned'],
-        [new Date().toISOString(), 'Navy Space', 'Sarah Chen', 'Plan is ready', 'yes']
-      ]
-    })
-    const r = get({ action: 'chat', token: TOKEN, days: '3650' })
-    expect(r.coverage).toBe('partial')
-    const byId = Object.fromEntries(r.messages.map((m: { id: string }) => [m.id, m]))
-    expect(byId['gmail:n1']).toMatchObject({
-      sender: 'Priya Nair',
-      space: 'dm:Priya Nair', // every person gets their own space
-      spaceType: 'dm',
-      text: 'can you review the budget by 3?',
-      mentionsMe: false
-    })
-    expect(byId['gmail:n2']).toMatchObject({
-      sender: 'Joe Cardone',
-      space: 'Cutover Team',
-      mentionsMe: true,
-      spaceType: 'space'
-    })
-    expect(
-      r.messages.some(
-        (m: { id: string; mentionsMe: boolean }) => m.id.startsWith('sheet:') && m.mentionsMe
-      )
-    ).toBe(true)
-  })
-
   it('snapshot gives every section its own result, so one failure never hides the others', () => {
-    const r = load({ calendarThrows: true, threads: {}, sheet: null })({
+    const r = load({ calendarThrows: true, threads: {} })({
       action: 'snapshot',
       token: TOKEN
     })
     expect(r.sections.calendar).toMatchObject({ ok: false, error: 'Calendar is off' })
     expect(r.sections.mail.ok).toBe(true)
-    expect(r.sections.chat.ok).toBe(true)
-    expect(r.version).toBe(8)
+    expect(Object.keys(r.sections).sort()).toEqual(['calendar', 'mail', 'meet'])
+    expect(r.version).toBe(9)
   })
 
   it('selfTest runs each section briefly', () => {
     const r = load({ events: [], threads: {} })({ action: 'selfTest', token: TOKEN })
-    expect(Object.keys(r.sections).sort()).toEqual(['calendar', 'chat', 'mail', 'meet'])
+    expect(Object.keys(r.sections).sort()).toEqual(['calendar', 'mail', 'meet'])
     expect(r.sections.mail.data).toEqual({ rows: 0 })
   })
 })

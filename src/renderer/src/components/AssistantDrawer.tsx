@@ -283,7 +283,6 @@ function chips(ctx: { path: string; title: string } | null | undefined): Chip[] 
   }
   out.push(
     { label: 'Plan my day', title: 'What is on my plate today?', req: { kind: 'day-brief' } },
-    { label: 'Chat digest', title: 'What needs me in Chat?', req: { kind: 'chat-digest' } },
     {
       label: 'Draft my weekly update',
       title: 'Draft my weekly update',
@@ -600,7 +599,7 @@ export default function AssistantDrawer({
             <div className="space-y-2 text-sm text-muted">
               <p>
                 Ask about your work, think out loud, or paste what happened. I look things up across
-                your notes, calendar, mail and chat, and offer to turn to-dos into tasks for you to
+                your notes, calendar and mail, and offer to turn to-dos into tasks for you to
                 review.
               </p>
               {hints.map((h) => (

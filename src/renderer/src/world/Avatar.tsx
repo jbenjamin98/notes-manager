@@ -26,6 +26,50 @@ const add = (b: Bone | undefined, x = 0, y = 0, z = 0): void => {
   b.quaternion.multiply(q)
 }
 
+/** Bones that get extra movement on top of the animation clips. */
+const LAYERED = [
+  'Spine',
+  'Spine01',
+  'Head',
+  'neck',
+  'LeftArm',
+  'RightArm',
+  'LeftForeArm',
+  'RightForeArm',
+  'LeftHand',
+  'RightHand'
+]
+
+const from = new Vector3()
+const to = new Vector3()
+const turn = new Quaternion()
+const frame = new Quaternion()
+const world = new Quaternion()
+/**
+ * Point a bone (towards its child) along a direction given in the avatar's own space, blended by
+ * `weight`. It takes the shortest turn from the current pose, so the limb does not corkscrew.
+ */
+function aim(
+  root: Object3D,
+  bone: Bone | undefined,
+  dir: [number, number, number],
+  weight: number
+): void {
+  const child = bone?.children.find((c) => (c as Bone).isBone)
+  if (!bone?.parent || !child || weight <= 0) return
+  bone.updateWorldMatrix(true, true)
+  bone.getWorldPosition(from)
+  child.getWorldPosition(to).sub(from).normalize()
+  from
+    .set(...dir)
+    .normalize()
+    .applyQuaternion(root.getWorldQuaternion(frame))
+  turn.setFromUnitVectors(to, from)
+  bone.getWorldQuaternion(world).premultiply(turn)
+  bone.parent.getWorldQuaternion(frame).invert()
+  bone.quaternion.slerp(world.premultiply(frame), Math.min(1, weight))
+}
+
 /**
  * The user's rigged avatar. The skeleton plays real Walk and Run clips (moves.glb, same bones),
  * and a standing pose taken from the first frame of the walk clip; talking, pointing and waving are layered on top by
@@ -92,6 +136,12 @@ export default function Avatar({
     }
   }, [root, mixer])
 
+  const posed = useMemo(
+    () =>
+      LAYERED.flatMap((n) => (bones[n] ? [[bones[n], bones[n].quaternion.clone()] as const] : [])),
+    [bones]
+  )
+
   useFrame((_, dtRaw) => {
     const dt = Math.min(dtRaw, 0.1)
     const m = motion.current
@@ -101,7 +151,11 @@ export default function Avatar({
     acts.idle.setEffectiveWeight(Math.max(0.001, 1 - w))
     acts.walk.setEffectiveWeight(w * (1 - m.run) + 0.0001)
     acts.run.setEffectiveWeight(w * m.run + 0.0001)
+    // The mixer only rewrites a bone whose animated value changed, so take last frame's extra
+    // movement off first; otherwise it piles up and twists the limb.
+    for (const [bone, pose] of posed) bone.quaternion.copy(pose)
     mixer.update(dt)
+    for (const [bone, pose] of posed) pose.copy(bone.quaternion)
 
     // Layered on top: breathing, talking, pointing, waving.
     const B = bones
@@ -126,14 +180,15 @@ export default function Avatar({
       add(B.LeftHand, 0, g1 * 0.4, 0)
       add(B.RightHand, 0, g2 * 0.4, 0)
     }
+    // The right hand is on the avatar's -x side; it faces +z.
     if (m.point > 0.01) {
-      add(B.RightArm, -m.point * 1.3, 0, -m.point * 0.9)
-      add(B.RightForeArm, m.point * 0.3, 0, 0)
+      aim(root, B.RightArm, [-0.35, -0.1, 1], m.point)
+      aim(root, B.RightForeArm, [-0.15, 0.05, 1], m.point)
     }
     if (m.wave > 0.01) {
-      add(B.RightArm, 0, 0, -m.wave * 2.4)
-      add(B.RightForeArm, m.wave * (0.5 + Math.sin(t * 9) * 0.5), 0, 0)
-      add(B.RightHand, 0, Math.sin(t * 9) * 0.5 * m.wave, 0)
+      // Upper arm out to the side, forearm up, and the forearm alone swings.
+      aim(root, B.RightArm, [-1, -0.1, 0.25], m.wave)
+      aim(root, B.RightForeArm, [-0.25 + Math.sin(t * 7) * 0.4, 1, 0.3], m.wave)
     }
     // A little bounce in each step.
     root.position.y = lift * scale + Math.abs(Math.sin(t * 7.5)) * 0.03 * w

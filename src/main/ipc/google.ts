@@ -11,12 +11,8 @@ import type { Ctx, Handlers } from './types'
 
 /** The one connection state, from everything main knows. */
 export function connectionFor(ctx: Ctx): Connection {
-  const api = ctx.google.status()
   const t = lastSelfTest(ctx.db)
   return connectionState({
-    apiActive: ctx.google.active(),
-    apiRevoked: !!api.needsReauth,
-    apiEmail: api.email,
     bridgeUrl: getSettings().google.bridgeUrl,
     hasToken: !!ctx.secrets.get('bridge.token'),
     selfTest: t ? { code: t.code, message: t.message, email: t.email } : null,
@@ -34,16 +30,12 @@ export function googleHandlers(
   ctx: Ctx
 ): Pick<
   Handlers,
-  | 'google:api-status'
   | 'google:health'
   | 'google:bridge-status'
   | 'google:bridge-configure'
   | 'google:bridge-script'
   | 'google:bridge-verify'
   | 'google:repair'
-  | 'google:api-connect'
-  | 'google:api-cancel'
-  | 'google:api-disconnect'
   | 'google:open-login'
   | 'google:connection'
   | 'google:refresh'
@@ -89,19 +81,8 @@ export function googleHandlers(
   }
 
   return {
-    'google:api-status': () => ctx.google.status(),
     'google:health': () => {
-      const api = ctx.google.active()
-      const source = api
-        ? ('api' as const)
-        : ctx.bridge.configured()
-          ? ('bridge' as const)
-          : ('none' as const)
-      const kv = (k: string): string | null =>
-        (
-          ctx.db.prepare('SELECT value FROM kv WHERE key = ?').get(k) as
-            { value: string } | undefined
-        )?.value ?? null
+      const source = ctx.bridge.configured() ? ('bridge' as const) : ('none' as const)
       type St = 'healthy' | 'syncing' | 'needs-login' | 'degraded' | 'partial' | 'off'
       const fromSync = (
         s: { state: string; error: string | null },
@@ -129,7 +110,6 @@ export function googleHandlers(
           t: string | null
         }
       ).t
-      const chatLast = kv('chat.lastAt')
       const meet =
         source === 'none'
           ? { state: 'off' as St, detail: 'Not connected.' }
@@ -137,19 +117,6 @@ export function googleHandlers(
               state: 'healthy' as St,
               detail: 'Gemini notes are added to the matching meeting note.'
             }
-      const chat =
-        source === 'none'
-          ? { state: 'off' as St, detail: 'Not connected.' }
-          : source === 'bridge'
-            ? {
-                state: 'partial' as St,
-                detail:
-                  'Partial: mentions and missed messages only. Full Chat needs Google sign-in (OAuth).'
-              }
-            : {
-                state: 'healthy' as St,
-                detail: 'All direct messages, group chats and followed spaces.'
-              }
       const test = source === 'bridge' ? lastSelfTest(ctx.db) : null
       const overlay = <T extends { section: string; state: St; detail: string }>(r: T): T => {
         if (!test || r.state === 'off') return r
@@ -192,8 +159,7 @@ export function googleHandlers(
             'Subjects, senders and labels; recent text is read in memory for actions and decisions.'
           )
         },
-        { section: 'meet' as const, label: 'Meeting notes', source, lastAt: meetLast, ...meet },
-        { section: 'chat' as const, label: 'Chat', source, lastAt: chatLast, ...chat }
+        { section: 'meet' as const, label: 'Meeting notes', source, lastAt: meetLast, ...meet }
       ]
       return { rows: rows.map(overlay) }
     },
@@ -221,36 +187,7 @@ export function googleHandlers(
       }
     },
     'google:bridge-verify': () => verifyBridge(false),
-    'google:repair': async () => {
-      if (!ctx.google.active()) return verifyBridge(true)
-      const st = await ctx.google.connect().catch(() => null)
-      void ctx.calendar.sync()
-      void ctx.gmail.sync(true)
-      return {
-        ok: !!st?.connected,
-        email: st?.email ?? null,
-        version: null,
-        code: st?.connected ? null : 'needs-login',
-        message: st?.connected ? null : (st?.lastError ?? 'Sign in to Google again.'),
-        sections: []
-      }
-    },
-    'google:api-connect': async () => {
-      const st = await ctx.google.connect()
-      updateSettings({ google: { method: 'oauth' } })
-      void ctx.calendar.sync().then(() => ctx.hub.extras(ctx.getVault()))
-      void ctx.gmail.sync(true)
-      return st
-    },
-    'google:api-cancel': () => {
-      ctx.google.cancelConnect()
-      return null
-    },
-    'google:api-disconnect': () => {
-      const st = ctx.google.disconnect()
-      updateSettings({ google: { method: 'script' } })
-      return st
-    },
+    'google:repair': () => verifyBridge(true),
     'google:connection': () => connectionFor(ctx),
     'google:refresh': async () => {
       const before = connectionFor(ctx)
@@ -276,16 +213,6 @@ export function googleHandlers(
       }
     },
     'google:open-login': () => {
-      if (getSettings().google.method === 'oauth' && ctx.google.status().hasClient) {
-        void ctx.google
-          .connect()
-          .then(() => {
-            void ctx.calendar.sync().then(() => ctx.hub.extras(ctx.getVault()))
-            void ctx.gmail.sync(true)
-          })
-          .catch(() => undefined)
-        return null
-      }
       // When the sign-in window closes, pull the calendar and mail straight away.
       openLogin(() => {
         void ctx.calendar.sync()

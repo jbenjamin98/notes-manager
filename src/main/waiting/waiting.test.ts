@@ -76,8 +76,8 @@ describe('Waiting On lines (others’ actions are notes, not tasks)', () => {
     const { vault, db } = setup()
     db.prepare(
       `INSERT INTO insights (id, kind, text, owner, due, confidence, source_type, source_ref, source_label, source_snippet, source_at, dedupe_key)
-       VALUES ('i1','action','Send the numbers','Priya','2026-11-20',0.8,'chat','{}','Chat · Priya · Nov 14','','2026-11-14T15:00:00Z','k1'),
-              ('i2','ask','Review the plan','Me',null,0.8,'chat','{}','Chat · Joe · Nov 14','','2026-11-14T15:00:00Z','k2')`
+       VALUES ('i1','action','Send the numbers','Priya','2026-11-20',0.8,'email','{}','Chat · Priya · Nov 14','','2026-11-14T15:00:00Z','k1'),
+              ('i2','ask','Review the plan','Me',null,0.8,'email','{}','Chat · Joe · Nov 14','','2026-11-14T15:00:00Z','k2')`
     ).run()
     const a = await acceptInsight(db, vault, 'i1', NOW, {}, ['Jacob'])
     expect(a.kind).toBe('waiting')

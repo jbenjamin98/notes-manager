@@ -1595,3 +1595,17 @@ li[data-state='canceled'] > .nm-task-body {
     animation: none;
   }
 }
+
+/* 3D world: hides the pop while a scene is put together */
+.world-fade {
+  animation: world-fade 0.7s ease-in forwards;
+}
+@keyframes world-fade {
+  0%,
+  35% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}

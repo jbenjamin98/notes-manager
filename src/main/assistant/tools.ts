@@ -7,7 +7,6 @@ import { isPersonThread } from '../gmail/relevance'
 import { worthwhileThreadIds } from '../gmail/sync'
 import { mailExtra } from '../gmail/extra'
 import { insightsFor, listInsights } from '../insights/store'
-import { triage, topicMatcher } from '../chat/triage'
 import { listWaiting } from '../waiting/waiting'
 import { entitiesIn } from './context'
 import { retrieve } from './retrieve'
@@ -19,7 +18,7 @@ import { retrieve } from './retrieve'
  * thread's text in memory (never stored) and only when you have allowed reading email text.
  */
 export interface ToolSource {
-  kind: 'note' | 'task' | 'meeting' | 'waiting' | 'insight' | 'person' | 'mail' | 'chat'
+  kind: 'note' | 'task' | 'meeting' | 'waiting' | 'insight' | 'person' | 'mail'
   label: string
   text: string
   /** A note to open when this is cited. */
@@ -313,8 +312,8 @@ export const TOOLS: ToolSpec[] = [
   },
   {
     name: 'inbox_insights',
-    help: 'Actions, decisions, risks and facts pulled from meetings, email and chat. args: {"query": optional words}',
-    working: () => 'Checking what came out of your meetings, mail and chat…',
+    help: 'Actions, decisions, risks and facts pulled from meetings and email. args: {"query": optional words}',
+    working: () => 'Checking what came out of your meetings and mail…',
     run: (d, a) => {
       const q = words(str(a.query))
       const rows = [...listInsights(d.db, 'new', 80), ...listInsights(d.db, 'accepted', 80)]
@@ -403,42 +402,6 @@ export const TOOLS: ToolSpec[] = [
       return [
         { kind: 'mail', label: `Email thread: ${t.subject}`, text, ...blank, title: t.subject }
       ]
-    }
-  },
-  {
-    name: 'chat',
-    help: 'Google Chat conversations: what is waiting on you, what you are waiting on, what you promised. args: {"query": optional words}',
-    working: () => 'Checking your chats…',
-    run: (d, a) => {
-      const q = words(str(a.query))
-      let t: ReturnType<typeof triage>
-      try {
-        t = triage(d.db, { topicHit: topicMatcher(d.db) })
-      } catch {
-        return []
-      }
-      const convs = t.conversations
-        .filter((c) => c.bucket !== 'noise')
-        .filter(
-          (c) => !q.length || q.some((w) => `${c.title} ${c.lastText}`.toLowerCase().includes(w))
-        )
-        .slice(0, 8)
-      const out: ToolSource[] = convs.map((c) => ({
-        kind: 'chat' as const,
-        label: `Chat · ${c.title} · ${c.bucket}`,
-        text: `${c.lastSender}: ${c.lastText.slice(0, 220)}${c.awaitingMeHours ? ` (waiting on you ${Math.round(c.awaitingMeHours)}h)` : c.awaitingThemHours ? ` (you are waiting ${Math.round(c.awaitingThemHours)}h)` : ''}`,
-        ...blank,
-        date: c.lastAt.slice(0, 10)
-      }))
-      for (const c of t.commitments.slice(-5))
-        out.push({
-          kind: 'chat',
-          label: `You promised · ${c.spaceName}`,
-          text: c.text.slice(0, 200),
-          ...blank,
-          date: c.at.slice(0, 10)
-        })
-      return out
     }
   }
 ]

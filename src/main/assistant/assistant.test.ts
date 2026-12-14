@@ -434,6 +434,25 @@ describe('one-click actions', () => {
     }
   })
 
+  it('without AI, a pasted paragraph becomes one task per sentence', async () => {
+    const e = await setup(() => {
+      throw new LlmUnavailable('no-key', 'no key')
+    })
+    try {
+      const [, reply] = await e.assistant.send(
+        'Need to call Dr. Priya tomorrow. Send J. Smith the v2.5 notes; Book the room.',
+        'capture'
+      )
+      expect(reply.proposals.map((p) => (p as { description: string }).description)).toEqual([
+        'Need to call Dr. Priya',
+        'Send J. Smith the v2.5 notes',
+        'Book the room'
+      ])
+    } finally {
+      await done(e)
+    }
+  })
+
   it('falls back to local text for the weekly update and day plan when no AI is available', async () => {
     const e = await setup(
       () => {

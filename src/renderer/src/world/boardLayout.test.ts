@@ -51,7 +51,9 @@ describe('3D task board layout', () => {
     const fresh = task('fresh', { status: 'completed', completedAt: '2026-12-12' })
     const { cards, overflow } = placeCards([...many, old, fresh], new Date('2026-12-14'))
     expect(cards.filter((c) => c.zone === 'todo')).toHaveLength(BOARD.perColumn - 1)
-    expect(overflow).toEqual([expect.objectContaining({ zone: 'todo', count: 4 })])
+    expect(overflow).toEqual([
+      expect.objectContaining({ zone: 'todo', count: many.length - (BOARD.perColumn - 1) })
+    ])
     expect(cards.map((c) => c.id)).toContain('fresh')
     expect(cards.map((c) => c.id)).not.toContain('old')
   })

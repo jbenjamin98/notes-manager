@@ -15,5 +15,5 @@ coverage
 .vscode-test
 e2e/out
 
-# The company Google sign-in client (see docs/IT-GOOGLE-SIGN-IN.md)
+# Left over from the removed Google sign-in: it may hold a secret, so never commit it.
 build/google-client.json

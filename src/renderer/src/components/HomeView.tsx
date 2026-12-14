@@ -85,16 +85,12 @@ export default function HomeView({
   const [brief, setBrief] = useState<string | null>(null)
   // Nothing connected yet: say so, and offer the next step right here.
   const [unconnected, setUnconnected] = useState(false)
-  // What is waiting in the Inbox: new insights and chats that need a reply.
+  // What is waiting in the Inbox: new insights.
   const [inbox, setInbox] = useState({ insights: 0, replies: 0 })
   useEffect(() => {
-    void Promise.all([window.api.invoke('inbox:list'), window.api.invoke('chat:overview')]).then(
-      ([i, c]) =>
-        setInbox({
-          insights: i.ok ? i.data.length : 0,
-          replies: c.ok ? c.data.conversations.filter((x) => x.bucket === 'needs-you').length : 0
-        })
-    )
+    void window.api
+      .invoke('inbox:list')
+      .then((i) => setInbox({ insights: i.ok ? i.data.length : 0, replies: 0 }))
   }, [])
   useEffect(() => {
     void window.api

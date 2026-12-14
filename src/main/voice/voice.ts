@@ -7,7 +7,7 @@ import { cleanEmail } from '../insights/clean'
 import { setStyleGuide } from '../../shared/personas'
 
 /**
- * The owner's writing style: learned from what they wrote themselves (notes, sent email, chat),
+ * The owner's writing style: learned from what they wrote themselves (notes, sent email),
  * kept as a short plain-text guide in system/writing-style.txt (so it travels with the vault and
  * can be edited), and added to the Co-Pilot's prompts so replies and drafts sound like them.
  * Samples are read in memory for the one learning call and are never stored.
@@ -19,23 +19,20 @@ const RELEARN_DAYS = 30
 
 export interface Sample {
   text: string
-  /** Who or what it was written to: a chat space, an email subject, a note title. */
+  /** Who or what it was written to: an email subject, a note title. */
   to: string
 }
 export interface Samples {
   email: Sample[]
-  chat: Sample[]
   notes: Sample[]
 }
 export interface SampleCounts {
   email: number
-  chat: number
   notes: number
 }
 
 export const countOf = (s: Samples): SampleCounts => ({
   email: s.email.length,
-  chat: s.chat.length,
   notes: s.notes.length
 })
 
@@ -59,20 +56,6 @@ export function collectSamples(
       if (text.length < 60 || excluded(exclude, t.subject, text)) continue
       email.push({ text: text.slice(0, 700), to: t.subject.slice(0, 60) })
     }
-  const chat = (
-    db
-      .prepare(
-        `SELECT text, space_name AS name, space_type AS type FROM chat_messages
-          WHERE from_me = 1 AND length(text) >= 25 ORDER BY created_at DESC LIMIT 120`
-      )
-      .all() as { text: string; name: string; type: string }[]
-  )
-    .filter((r) => !excluded(exclude, r.name, r.text))
-    .slice(0, 40)
-    .map((r) => ({
-      text: r.text.slice(0, 240),
-      to: r.type === 'dm' ? `direct message with ${r.name}` : r.name
-    }))
   const notes = (
     db
       .prepare(
@@ -85,21 +68,21 @@ export function collectSamples(
     .filter((r) => !excluded(exclude, r.title, r.path, r.body))
     .slice(0, 6)
     .map((r) => ({ text: r.body.slice(0, 700), to: r.title.slice(0, 60) }))
-  return { email: email.slice(0, 12), chat, notes }
+  return { email: email.slice(0, 12), notes }
 }
 
 const Out = z.object({ guide: z.string() })
 
 const SYSTEM = [
   'You study samples of how ONE person writes and produce a style guide that another writer can follow to write exactly like them.',
-  'Samples come from three channels (email, chat, notes), each labelled with who it was written to.',
-  'Write the guide in at most 1300 characters, in short labelled lines: Overall; Email; Chat; Notes; How it changes with the audience (casual with teammates, careful with customers or executives, with what changes); Habits (openers and sign-offs, contractions, punctuation, capitalisation, emoji, length, favourite and avoided words).',
+  'Samples come from two channels (email, notes), each labelled with who it was written to.',
+  'Write the guide in at most 1300 characters, in short labelled lines: Overall; Email; Notes; How it changes with the audience (casual with teammates, careful with customers or executives, with what changes); Habits (openers and sign-offs, contractions, punctuation, capitalisation, emoji, length, favourite and avoided words).',
   'Describe patterns only. Never repeat names of people, companies or projects, and never include facts or content from the samples: only generic style, and short generic phrases such as greetings and sign-offs.',
   'Reply with ONLY a JSON object: {"guide": string}.'
 ].join('\n')
 
 const render = (s: Samples): string =>
-  (['email', 'chat', 'notes'] as const)
+  (['email', 'notes'] as const)
     .map(
       (k) => `## ${k.toUpperCase()}\n` + s[k].map((x) => `(to: ${x.to})\n${x.text}`).join('\n---\n')
     )
@@ -189,9 +172,9 @@ export async function learnAndSave(d: LearnDeps): Promise<{ guide: string; count
   }
   const samples = collectSamples(d.db, d.exclude, mail, self)
   const counts = countOf(samples)
-  if (counts.email + counts.chat + counts.notes < MIN_SAMPLES)
+  if (counts.email + counts.notes < MIN_SAMPLES)
     throw new Error(
-      `There is not enough of your own writing to learn from yet (found ${counts.email} emails, ${counts.chat} chat messages, ${counts.notes} notes; need about ${MIN_SAMPLES}).`
+      `There is not enough of your own writing to learn from yet (found ${counts.email} emails, ${counts.notes} notes; need about ${MIN_SAMPLES}).`
     )
   const guide = await learnStyle(d.llm, samples)
   if (!guide) throw new Error('The AI did not return a style guide. Try again.')

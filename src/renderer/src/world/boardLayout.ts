@@ -14,18 +14,18 @@ export const COLUMNS: { zone: Zone; label: string }[] = [
 /** Board geometry in board units (the panel is centred on 0,0). */
 export const BOARD = {
   w: 9.4,
-  h: 6.2,
-  card: { w: 1.95, h: 0.5 },
-  colW: 2.1,
-  colGap: 0.14,
+  h: 6.7,
+  card: { w: 2.02, h: 0.8 },
+  colW: 2.14,
+  colGap: 0.12,
   /** Top of the first card in a column. */
-  colTop: 1.18,
-  rowStep: 0.57,
-  perColumn: 6,
-  shelfY: 2.32,
+  colTop: 0.83,
+  rowStep: 0.9,
+  perColumn: 4,
+  shelfY: 2.34,
   shelfMax: 4,
   /** Below this y a dropped card goes to the Closed tray; above shelfLine, to Blocked. */
-  trayLine: -2.62,
+  trayLine: -2.42,
   shelfLine: 1.86,
   doneDays: 14
 }

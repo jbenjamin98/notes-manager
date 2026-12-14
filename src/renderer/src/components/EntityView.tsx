@@ -64,7 +64,7 @@ export default function EntityView({
         if (r.ok) {
           setD(r.data)
           setError(null)
-          // What we know about them from meetings, email and chat, each with its source.
+          // What we know about them from meetings and email, each with its source.
           void window.api
             .invoke('insights:for-entity', { name: r.data.name })
             .then((k) => alive && k.ok && setKnown(k.data))

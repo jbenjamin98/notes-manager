@@ -463,9 +463,9 @@ function App(): React.JSX.Element {
     setSettingsOpen(false)
   }, [])
 
-  // The mail and chat lists are sections of the Action Center. Open the page first (it starts at
+  // The mail list is a section of the Action Center. Open the page first (it starts at
   // its front door), then pick the section.
-  const openActionsSection = useCallback((section: 'act' | 'facts' | 'mail' | 'chat') => {
+  const openActionsSection = useCallback((section: 'act' | 'facts' | 'mail') => {
     setView('actions')
     navSet('actions.section', section)
     setSettingsOpen(false)
@@ -474,14 +474,9 @@ function App(): React.JSX.Element {
   const [chatCount, setChatCount] = useState(0)
   useEffect(() => {
     const load = (): void => {
-      void Promise.all([window.api.invoke('chat:overview'), window.api.invoke('inbox:list')]).then(
-        ([chat, inbox]) => {
-          const reply = chat.ok
-            ? chat.data.conversations.filter((c) => c.bucket === 'needs-you').length
-            : 0
-          setChatCount(reply + (inbox.ok ? inbox.data.length : 0))
-        }
-      )
+      void window.api.invoke('inbox:list').then((inbox) => {
+        setChatCount(inbox.ok ? inbox.data.length : 0)
+      })
     }
     const first = setTimeout(load, 1500)
     const t = setInterval(load, 120_000)
@@ -490,7 +485,7 @@ function App(): React.JSX.Element {
       clearInterval(t)
     }
   }, [])
-  const openChat = useCallback(() => openActionsSection('chat'), [openActionsSection])
+  const openInbox = useCallback(() => openActionsSection('act'), [openActionsSection])
   const connect = useCallback(() => void window.api.invoke('google:open-login'), [])
 
   // What a nudge's buttons do.
@@ -501,10 +496,9 @@ function App(): React.JSX.Element {
       else if (a.type === 'open-note') open(a.path)
       else if (a.type === 'open-tasks') pickFilter(a.filter as TaskFilter)
       else if (a.type === 'open-rollup') openRollup()
-      else if (a.type === 'open-chat') openChat()
       else openEmail()
     },
-    [openEvent, open, pickFilter, openEmail, openChat, openPrep, openRollup]
+    [openEvent, open, pickFilter, openEmail, openPrep, openRollup]
   )
 
   // Clicking a notification from the assistant opens the Co-Pilot.
@@ -601,7 +595,7 @@ function App(): React.JSX.Element {
     {
       id: 'actions',
       label: 'Go to Action Center',
-      hint: 'what needs you from mail, chat and meetings',
+      hint: 'what needs you from mail and meetings',
       run: openActions
     },
     {
@@ -627,7 +621,7 @@ function App(): React.JSX.Element {
     },
     { id: 'cal', label: 'Go to calendar', run: openCalendar },
     { id: 'mail', label: 'Go to email follow-ups', run: openEmail },
-    { id: 'inbox', label: 'Go to the chat and meeting inbox', run: openChat },
+    { id: 'inbox', label: 'Go to the meeting inbox', run: openInbox },
     { id: 'nudges', label: 'Go to reminders', hint: 'nudges', run: openNudges },
     { id: 'rollup', label: 'Weekly Review', hint: 'this week', run: openRollup },
     { id: 'series', label: 'Meeting Series', hint: 'repeating meetings', run: openSeries },
@@ -929,7 +923,6 @@ function App(): React.JSX.Element {
             <Settings
               theme={theme}
               onTheme={setTheme}
-              cal={cal}
               gmail={gmail}
               section={settingsSection}
               onBack={() => {

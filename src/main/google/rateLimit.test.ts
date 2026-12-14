@@ -1,13 +1,10 @@
 import { describe, it, expect } from 'vitest'
-import { ApiError } from './api'
 import { BridgeError } from './bridge'
 import { isRateLimited } from './rateLimit'
 
 describe('isRateLimited', () => {
-  it('recognises the OAuth and script errors by type, not wording', () => {
-    expect(isRateLimited(new ApiError(429, 'anything at all', 'rate'))).toBe(true)
+  it('recognises script errors by type, not wording', () => {
     expect(isRateLimited(new BridgeError('rate-limited', 'whatever'))).toBe(true)
-    expect(isRateLimited(new ApiError(403, 'no scope', 'scope'))).toBe(false)
     expect(isRateLimited(new BridgeError('needs-login', 'sign in'))).toBe(false)
   })
 

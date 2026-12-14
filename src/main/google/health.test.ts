@@ -13,7 +13,11 @@ describe('bridge self-test', () => {
       fake({
         ping: async () => ({ email: 'me@x.com', version: 8 }),
         selfTest: async () => ({
-          sections: { calendar: { ok: true }, chat: { ok: false, error: 'Chat is not available' } }
+          sections: {
+            calendar: { ok: true },
+            mail: { ok: false, error: 'Gmail is not available' },
+            chat: { ok: false }
+          }
         })
       }),
       db
@@ -21,7 +25,7 @@ describe('bridge self-test', () => {
     expect(r.ok).toBe(false)
     expect(r.sections).toEqual([
       { name: 'calendar', ok: true, error: null },
-      { name: 'chat', ok: false, error: 'Chat is not available' }
+      { name: 'mail', ok: false, error: 'Gmail is not available' }
     ])
     expect(lastSelfTest(db)?.email).toBe('me@x.com')
   })

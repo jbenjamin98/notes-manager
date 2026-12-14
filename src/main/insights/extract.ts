@@ -121,7 +121,7 @@ export function classify(
   if (REQUEST.test(s) && speaker.fromMe) return mk('action', null, 0.5)
   if (lead || IMPERATIVE.test(body)) return mk('action', null, lead ? 0.65 : 0.55)
   if (!asks && (RISK.test(s) || NEGATED.test(s))) return mk('risk', null, 0.6)
-  if (asks && s.length >= 18 && ctx.source !== 'chat') return mk('question', null, 0.5)
+  if (asks && s.length >= 18) return mk('question', null, 0.5)
   return null
 }
 
@@ -150,7 +150,6 @@ export function extractFromUtterances(
     list.forEach((sent) => {
       const c = classify(sent, u, ctx)
       if (!c) return
-      // A question in chat only matters if nobody answered it.
       push({ ...c, text: clip(sent), evidence: clip(sent) })
     })
     if (!threadLogic) return
@@ -167,25 +166,6 @@ export function extractFromUtterances(
           due: null,
           confidence: 0.7,
           evidence: clip(`${u.who}: ${first} / ${agree.who}: ${agree.text}`)
-        })
-    }
-    // A question that got an answer is not open any more.
-    const last = list[list.length - 1]
-    if (
-      last?.endsWith('?') &&
-      last.length >= 18 &&
-      ctx.source === 'chat' &&
-      !classify(last, u, ctx)
-    ) {
-      const answered = us.slice(i + 1).some((n) => n.who !== u.who)
-      if (!answered)
-        push({
-          kind: 'question',
-          text: clip(last),
-          owner: null,
-          due: null,
-          confidence: 0.5,
-          evidence: clip(last)
         })
     }
   })

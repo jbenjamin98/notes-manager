@@ -35,7 +35,9 @@ export async function runSelfTest(bridge: BridgeClient, db: Db): Promise<SelfTes
     const p = await bridge.ping()
     const t = await bridge.selfTest()
     // Google asking us to slow down is not a fault in the script: say so, and count it as working.
-    const sections = Object.entries(t.sections).map(([name, v]) => {
+    // A script deployed by an earlier version also reports Chat, which the app no longer reads.
+    const read = Object.entries(t.sections).filter(([name]) => name !== 'chat')
+    const sections = read.map(([name, v]) => {
       const busy = !v.ok && !!v.error && QUOTA_RE.test(v.error)
       return {
         name,
@@ -68,15 +70,14 @@ export async function runSelfTest(bridge: BridgeClient, db: Db): Promise<SelfTes
   return r
 }
 
-/** Once a day (and shortly after launch), only when the script is the active source. */
+/** Once a day (and shortly after launch), once the script is set up. */
 export function scheduleSelfTest(
   bridge: BridgeClient,
   db: Db,
-  active: () => boolean,
   onResult?: (r: SelfTestResult) => void
 ): () => void {
   const run = (): void => {
-    if (!active() || !bridge.configured()) return
+    if (!bridge.configured()) return
     const last = lastSelfTest(db)
     if (last && Date.now() - Date.parse(last.at) < 20 * 3_600_000) return
     void runSelfTest(bridge, db).then((r) => onResult?.(r))

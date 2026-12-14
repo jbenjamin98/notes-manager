@@ -14,7 +14,6 @@ export type ActionKind =
   | 'week-update'
   | 'day-brief'
   | 'catch-up'
-  | 'chat-digest'
 
 export const ACTION_KINDS: ActionKind[] = [
   'summarize-note',
@@ -23,8 +22,7 @@ export const ACTION_KINDS: ActionKind[] = [
   'prep-brief',
   'week-update',
   'day-brief',
-  'catch-up',
-  'chat-digest'
+  'catch-up'
 ]
 
 const list = z.array(z.string()).default([])
@@ -85,8 +83,7 @@ export const SYSTEM: Record<ActionKind, string> = {
   'prep-brief': `${COMMON} Brief a delivery manager who is about to join this meeting, using the history given. Shape: {"headline": one sentence on what matters most, "take": two or three sentences: where things stand with these people and what you would push for in the room, "bullets": [up to 6 facts: last time's outcomes, open items, who owes what, with names and dates], "watch_outs": [up to 3 risks or questions to raise, each with why]}.`,
   'week-update': `${COMMON} Write a status update for a manager from the week's facts. Shape: {"summary": 2 to 4 sentences, "wins": [string], "risks": [string], "next_week": [string]}. Keep every number exactly as given.`,
   'day-brief': `${COMMON} Plan the day from the tasks, meetings, replies owed, what other people owe, and insights given. Give a real recommendation. Shape: {"headline": your honest read of the day in one or two sentences, "narrative": a short paragraph on how the day fits together: what is at stake, which meeting or task drives the rest, and why the order matters, "priorities": [up to 6 things to do first, in order, each starting with the thing itself and ending with the reason], "heads_up": [up to 4 clashes, overdue items or things at risk, naming who is affected]}.`,
-  'chat-digest': `${COMMON} Brief a delivery manager on their Google Chat from the lists given (what is waiting on them, what they are waiting on, what they promised). Shape: {"headline": one sentence on what matters most, "take": two or three sentences on the overall picture and who you would answer first, "bullets": [up to 6 items to deal with, most urgent first, each naming the person and what they need], "watch_outs": [up to 3 things at risk of being dropped, with why]}.`,
-  'catch-up': `${COMMON} Catch the reader up on this person, account or topic from the notes, mail and chat given: who they are in this work, how things have gone, and where it stands now. Shape: {"summary": 3 to 5 sentences with a point of view (what is going well, what is stuck, what you would do next), "timeline": [up to 8 dated points, oldest first, like "Nov 6: cutover plan reviewed"], "open_items": [what is still unresolved, with owners]}.`
+  'catch-up': `${COMMON} Catch the reader up on this person, account or topic from the notes and mail given: who they are in this work, how things have gone, and where it stands now. Shape: {"summary": 3 to 5 sentences with a point of view (what is going well, what is stuck, what you would do next), "timeline": [up to 8 dated points, oldest first, like "Nov 6: cutover plan reviewed"], "open_items": [what is still unresolved, with owners]}.`
 }
 
 export const LABEL: Record<ActionKind, (title: string) => string> = {
@@ -96,8 +93,7 @@ export const LABEL: Record<ActionKind, (title: string) => string> = {
   'prep-brief': (t) => `Brief me for “${t}”`,
   'week-update': (t) => `Draft my update for ${t}`,
   'day-brief': () => 'What is on my plate today?',
-  'catch-up': (t) => `Catch me up on ${t}`,
-  'chat-digest': () => 'What needs me in Chat?'
+  'catch-up': (t) => `Catch me up on ${t}`
 }
 
 const bullets = (xs: string[]): string => xs.map((x) => `• ${x}`).join('\n')

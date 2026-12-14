@@ -15,7 +15,7 @@ import type { NoteSummary, TaskItem } from '@shared/contract'
 import TaskDetail, { type TaskPatch } from '../components/TaskDetail'
 import { ChatPanel, Nudge } from './ChatPanel'
 import { useAgentChat } from './chat'
-import { Effects, Flight, LoadingBar } from './common'
+import { CameraRig, Effects, Flight, LoadingBar } from './common'
 import { type Goal } from './helpers'
 import { ConstellationPanel } from './Constellation'
 import { useConstellation } from './constellationData'
@@ -135,7 +135,7 @@ export default function WorldApp({
             id: i.id,
             kind: i.kind as WorldItem['kind'],
             text: i.text,
-            sourceType: i.sourceLabel.startsWith('Chat') ? 'chat' : 'email',
+            sourceType: 'email',
             sourceLabel: i.sourceLabel,
             due: null,
             owner: null,
@@ -201,13 +201,38 @@ export default function WorldApp({
   const [views, setViews] = useState<Views>({})
   const [focus, setFocusState] = useState('island')
   const [follow, setFollow] = useState(false)
+  const go = useCallback((s: SceneId) => {
+    setScene(s)
+    setMailbox(null)
+    setPickedEvent(null)
+    followRef.current = null
+    goal.current = null
+    setFocusState('island')
+    chat.setOpen(false)
+    chat.setNudge(null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  // A spot picked while on the timeline is flown to once the island is back.
+  const pending = useRef<string | null>(null)
   const fly = (name: string): void => {
+    if (scene !== 'island') {
+      pending.current = name
+      go('island')
+      return
+    }
     const v = views[name]
     if (!v) return
     goal.current = { pos: v.pos.clone(), target: v.target.clone() }
     setFocusState(name)
   }
-  const onViews = useCallback((v: Views) => setViews(v), [])
+  const onViews = useCallback((v: Views) => {
+    setViews(v)
+    const name = pending.current
+    pending.current = null
+    if (!name || !v[name]) return
+    goal.current = { pos: v[name].pos.clone(), target: v[name].target.clone() }
+    setFocusState(name)
+  }, [])
 
   const [mailbox, setMailbox] = useState<{
     tab: 'letters' | 'write'
@@ -232,17 +257,6 @@ export default function WorldApp({
   }, [events, now])
   const dateAt = new Date(range.start + frac * (range.end + 7 * DAY - range.start))
 
-  const go = useCallback((s: SceneId) => {
-    setScene(s)
-    setMailbox(null)
-    setPickedEvent(null)
-    followRef.current = null
-    goal.current = null
-    setFocusState('island')
-    chat.setOpen(false)
-    chat.setNudge(null)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
   const back = useCallback(() => {
     if (scene === 'island') onBack()
     else go('island')
@@ -299,13 +313,20 @@ export default function WorldApp({
       <WorldBoundary onBack={onBack}>
         <Canvas
           dpr={quality === 'high' ? [1, 1.75] : 1}
-          camera={{ position: [0, 12, 27], fov: 45, far: 400 }}
+          camera={{ position: [0, 12, 27], fov: 45, near: 0.5, far: 400 }}
           gl={{ antialias: quality === 'high', powerPreference: 'high-performance' }}
           onPointerMissed={() => {
             stars.setSelection(null)
           }}
         >
-          <OrbitControls makeDefault enableDamping enablePan={false} />
+          {/* Drag to turn, right-drag (or Shift-drag) to pan, scroll to zoom. */}
+          <OrbitControls
+            makeDefault
+            enableDamping
+            panSpeed={0.7}
+            onStart={() => (goal.current = null)}
+          />
+          {scene === 'island' && <CameraRig follow={follow} followRef={followRef} />}
           <Flight goal={goal} />
           <Suspense fallback={null}>
             {scene === 'island' ? (
@@ -318,7 +339,6 @@ export default function WorldApp({
                 focus={focus}
                 setFocus={setFocusState}
                 onViews={onViews}
-                onScene={go}
                 onOpenLetter={(id) => {
                   setMailbox({ tab: 'letters', text: '', open: id })
                 }}
@@ -344,48 +364,52 @@ export default function WorldApp({
           <Effects quality={quality} onQuality={setQ} />
         </Canvas>
         <LoadingBar />
+        <div key={scene} className="world-fade pointer-events-none absolute inset-0 bg-[#05060f]" />
 
         {/* top bar */}
         <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-2 p-3">
-          <button className={`${chip} pointer-events-auto`} data-testid="world-back" onClick={back}>
-            ← {scene === 'island' ? 'Back to the app' : 'Back to the island'}
+          <button
+            className={`${chip} pointer-events-auto`}
+            data-testid="world-back"
+            onClick={onBack}
+          >
+            ← Back to the app
           </button>
-          {scene === 'island' && (
-            <div
-              className="pointer-events-auto flex flex-wrap justify-center gap-1.5"
-              role="group"
-              aria-label="Where to look"
-            >
-              {(
-                [
-                  ['island', 'Island'],
-                  ['board', 'Quest board'],
-                  ['mailbox', 'Mailbox'],
-                  ['stars', 'Relationships']
-                ] as const
-              ).map(([id, label]) => (
-                <button
-                  key={id}
-                  aria-pressed={focus === id}
-                  data-testid={`world-look-${id}`}
-                  className={`${chip} ${focus === id ? 'bg-sky-500/70' : ''}`}
-                  onClick={() => fly(id)}
-                >
-                  {label}
-                </button>
-              ))}
-              {([['timeline', 'Timeline']] as const).map(([id, label]) => (
-                <button
-                  key={id}
-                  data-testid={`world-go-${id}`}
-                  className={chip}
-                  onClick={() => go(id)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          )}
+          <div
+            className="pointer-events-auto flex flex-wrap justify-center gap-1.5"
+            role="group"
+            aria-label="Where to look"
+          >
+            {(
+              [
+                ['island', 'Island'],
+                ['board', 'Quest board'],
+                ['mailbox', 'Mailbox'],
+                ['stars', 'Relationships']
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                aria-pressed={scene === 'island' && focus === id}
+                data-testid={`world-look-${id}`}
+                className={`${chip} ${scene === 'island' && focus === id ? 'bg-sky-500/70' : ''}`}
+                onClick={() => fly(id)}
+              >
+                {label}
+              </button>
+            ))}
+            {([['timeline', 'Timeline']] as const).map(([id, label]) => (
+              <button
+                key={id}
+                aria-pressed={scene === id}
+                data-testid={`world-go-${id}`}
+                className={`${chip} ${scene === id ? 'bg-sky-500/70' : ''}`}
+                onClick={() => go(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           {scene !== 'timeline' ? (
             <div className="pointer-events-auto flex gap-1.5">
               {scene === 'island' && (

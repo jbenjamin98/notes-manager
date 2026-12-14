@@ -1,7 +1,7 @@
 /**
  * The Co-Pilot. There is one: it looks like the owner's own avatar and writes like the owner.
  * The look is the 3D avatar (a portrait in small places, the full model in the 3D world); the
- * voice is the writing-style guide learned from the owner's own notes, email and chat (see
+ * voice is the writing-style guide learned from the owner's own notes and email (see
  * main/voice). Fixed phrases for the messages it sends on its own cost nothing to produce.
  */
 export type PersonaId = 'me'

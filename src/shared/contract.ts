@@ -39,34 +39,22 @@ export const SettingsSchema = z.object({
   gmailLabels: z.record(z.string(), z.enum(['ignore', 'info', 'tasks'])).default({}),
   /** The first-run setup guide has been finished or skipped. */
   setupDone: z.boolean().default(false),
-  /** Which Google source the user chose: their own Apps Script web app ("script") or Google sign-in ("oauth"). */
+  /** Google, read through the user's own Apps Script web app. */
   google: z
     .object({
-      // Older settings files say 'session' / 'api'; they mean 'script' / 'oauth'.
-      method: z
-        .preprocess(
-          (v) => (v === 'session' ? 'script' : v === 'api' ? 'oauth' : v),
-          z.enum(['script', 'oauth'])
-        )
-        .default('script'),
-      clientId: z.string().default(''),
-      /** Your Apps Script web-app address (the secondary source, for accounts that cannot use OAuth). */
+      /** Your Apps Script web-app address. */
       bridgeUrl: z.string().default(''),
       meetNotes: z.boolean().default(true),
       /** Copy the whole Gemini document into the meeting note (default: key points and a Drive link). */
       meetFullText: z.boolean().default(false),
       /** Read the text of recent email threads (in memory only) to find actions and decisions. */
-      readMailBodies: z.boolean().default(true),
-      chat: z.boolean().default(false)
+      readMailBodies: z.boolean().default(true)
     })
     .default({
-      method: 'script',
-      clientId: '',
       bridgeUrl: '',
       meetNotes: true,
       meetFullText: false,
-      readMailBodies: true,
-      chat: false
+      readMailBodies: true
     }),
   assistant: z
     .object({
@@ -239,7 +227,6 @@ const NudgeAction = z.discriminatedUnion('type', [
   z.object({ type: z.literal('open-note'), path: z.string(), label: z.string() }),
   z.object({ type: z.literal('open-tasks'), filter: z.string(), label: z.string() }),
   z.object({ type: z.literal('open-email'), label: z.string() }),
-  z.object({ type: z.literal('open-chat'), label: z.string() }),
   z.object({ type: z.literal('open-rollup'), label: z.string() })
 ])
 export type NudgeAction = z.infer<typeof NudgeAction>
@@ -255,8 +242,7 @@ const NudgeItem = z.object({
     'blocker',
     'eod',
     'reminder',
-    'rollup',
-    'chat'
+    'rollup'
   ]),
   title: z.string(),
   body: z.string(),
@@ -302,7 +288,7 @@ const TaskRow = z.object({
   /** Owner / due date were detected from the wording, not typed. */
   autoOwner: z.boolean(),
   autoDue: z.boolean(),
-  /** The insight this task came from, and a readable name for it ("Chat · Priya · Nov 14"). */
+  /** The insight this task came from, and a readable name for it ("Email · Priya · Nov 14"). */
   sourceId: z.string().nullable().default(null),
   sourceLabel: z.string().nullable().default(null),
   /** People the task is related to (who you owe it to, or who it is about). */
@@ -642,25 +628,6 @@ export const Rollup = z.object({
 })
 export type Rollup = z.infer<typeof Rollup>
 
-export const GoogleStatus = z.object({
-  method: z.enum(['script', 'oauth']),
-  hasClient: z.boolean(),
-  /** The app ships with the organisation's sign-in: nothing to paste. */
-  defaultClient: z.boolean().default(false),
-  connected: z.boolean(),
-  email: z.string().nullable(),
-  scopes: z.object({
-    calendar: z.boolean(),
-    gmail: z.boolean(),
-    meet: z.boolean(),
-    chat: z.boolean()
-  }),
-  lastError: z.string().nullable(),
-  meet: z.object({ files: z.number(), lastAt: z.string().nullable() }),
-  chat: z.object({ messages: z.number(), lastAt: z.string().nullable() })
-})
-export type GoogleStatus = z.infer<typeof GoogleStatus>
-
 export const BridgeStatus = z.object({
   configured: z.boolean(),
   url: z.string(),
@@ -679,58 +646,8 @@ export const BridgeVerify = z.object({
 })
 export type BridgeVerify = z.infer<typeof BridgeVerify>
 
-const ChatReason = z.enum([
-  'dm',
-  'mention',
-  'reply-to-me',
-  'question',
-  'deadline',
-  'topic',
-  'frequent',
-  'recent',
-  'unanswered'
-])
-export const ChatConversation = z.object({
-  key: z.string(),
-  space: z.string(),
-  spaceName: z.string(),
-  spaceType: z.string(),
-  title: z.string(),
-  lastAt: z.string(),
-  lastText: z.string(),
-  lastSender: z.string(),
-  lastFromMe: z.boolean(),
-  messages: z.number(),
-  score: z.number(),
-  reasons: z.array(ChatReason),
-  bucket: z.enum(['needs-you', 'waiting', 'fyi', 'noise']),
-  ageHours: z.number(),
-  awaitingMeHours: z.number(),
-  awaitingThemHours: z.number()
-})
-export type ChatConversation = z.infer<typeof ChatConversation>
-export const ChatOverview = z.object({
-  conversations: z.array(ChatConversation),
-  commitments: z.array(
-    z.object({ convKey: z.string(), spaceName: z.string(), text: z.string(), at: z.string() })
-  ),
-  spaces: z.array(
-    z.object({
-      space: z.string(),
-      name: z.string(),
-      type: z.string(),
-      mode: z.enum(['auto', 'track', 'mentions', 'ignore'])
-    })
-  ),
-  /** Where the messages come from and how complete that is. */
-  source: z.enum(['api', 'bridge', 'none']),
-  complete: z.boolean(),
-  lastAt: z.string().nullable()
-})
-export type ChatOverview = z.infer<typeof ChatOverview>
-
 export const GoogleConnection = z.object({
-  source: z.enum(['api', 'bridge', 'none']),
+  source: z.enum(['bridge', 'none']),
   state: z.enum([
     'ok',
     'syncing',
@@ -753,9 +670,9 @@ export type GoogleConnection = z.infer<typeof GoogleConnection>
 export const GoogleHealth = z.object({
   rows: z.array(
     z.object({
-      section: z.enum(['calendar', 'mail', 'meet', 'chat']),
+      section: z.enum(['calendar', 'mail', 'meet']),
       label: z.string(),
-      source: z.enum(['api', 'bridge', 'none']),
+      source: z.enum(['bridge', 'none']),
       state: z.enum(['healthy', 'syncing', 'needs-login', 'degraded', 'partial', 'off']),
       lastAt: z.string().nullable(),
       detail: z.string()
@@ -782,8 +699,8 @@ export const InsightItem = z.object({
   due: z.string().nullable(),
   confidence: z.number(),
   status: z.enum(['new', 'accepted', 'dismissed']),
-  sourceType: z.enum(['meeting', 'email', 'chat', 'note']),
-  /** "Chat · Priya · Nov 14": a readable pointer back to where it came from. */
+  sourceType: z.enum(['meeting', 'email', 'note']),
+  /** "Email · Priya · Nov 14": a readable pointer back to where it came from. */
   sourceLabel: z.string(),
   sourceSnippet: z.string(),
   sourceAt: z.string().nullable(),
@@ -793,7 +710,7 @@ export const InsightItem = z.object({
 })
 export type InsightItem = z.infer<typeof InsightItem>
 
-/** Knowledge from email and chat that was filed into a note without review. */
+/** Knowledge from email that was filed into a note without review. */
 export const FiledItem = z.object({
   id: z.string(),
   kind: z.string(),
@@ -1350,7 +1267,6 @@ export const contract = {
   },
   'gmail:guess-email': { input: z.object({ name: z.string() }), output: z.string().nullable() },
   'google:open-login': { input: z.void(), output: z.null() },
-  'google:api-status': { input: z.void(), output: GoogleStatus },
   'google:bridge-status': { input: z.void(), output: BridgeStatus },
   'google:bridge-configure': {
     input: z.object({ url: z.string().max(600) }),
@@ -1401,7 +1317,7 @@ export const contract = {
       ok: z.boolean(),
       message: z.string(),
       guide: z.string(),
-      counts: z.object({ email: z.number(), chat: z.number(), notes: z.number() })
+      counts: z.object({ email: z.number(), notes: z.number() })
     })
   },
   'voice:save': { input: z.object({ guide: z.string().max(1800) }), output: z.null() },
@@ -1425,18 +1341,7 @@ export const contract = {
   'inbox:filed-reviewed': { input: z.object({ id: z.string() }), output: z.null() },
   'inbox:filed-undo': { input: z.object({ id: z.string() }), output: z.null() },
   'insights:for-entity': { input: z.object({ name: z.string() }), output: z.array(InsightItem) },
-  'chat:overview': { input: z.void(), output: ChatOverview },
-  'chat:feedback': {
-    input: z.object({ key: z.string(), reasons: z.array(ChatReason), relevant: z.boolean() }),
-    output: z.null()
-  },
-  'chat:set-mode': {
-    input: z.object({ space: z.string(), mode: z.enum(['auto', 'track', 'mentions', 'ignore']) }),
-    output: z.null()
-  },
-  'google:api-connect': { input: z.void(), output: GoogleStatus },
-  'google:api-cancel': { input: z.void(), output: z.null() },
-  'google:api-disconnect': { input: z.void(), output: GoogleStatus },
+
   'app:set-theme': { input: z.object({ mode: ThemeMode }), output: z.null() },
   'assistant:send': {
     input: z.object({
@@ -1456,8 +1361,7 @@ export const contract = {
         'prep-brief',
         'week-update',
         'day-brief',
-        'catch-up',
-        'chat-digest'
+        'catch-up'
       ]),
       path: z.string().optional(),
       eventId: z.string().optional(),

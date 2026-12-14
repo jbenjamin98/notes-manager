@@ -18,10 +18,13 @@ describe('IPC contract guards', () => {
 })
 
 describe('older settings files', () => {
-  it("read the Google source names from before ('session' and 'api')", async () => {
+  it('load even with the retired Google sign-in options', async () => {
     const { SettingsSchema } = await import('./contract')
-    expect(SettingsSchema.parse({ google: { method: 'session' } }).google.method).toBe('script')
-    expect(SettingsSchema.parse({ google: { method: 'api' } }).google.method).toBe('oauth')
-    expect(SettingsSchema.parse({}).google.method).toBe('script')
+    const s = SettingsSchema.parse({
+      google: { method: 'oauth', clientId: 'x', chat: true, bridgeUrl: 'https://a.example/exec' }
+    })
+    expect(s.google.bridgeUrl).toBe('https://a.example/exec')
+    expect(s.google).not.toHaveProperty('method')
+    expect(s.google).not.toHaveProperty('clientId')
   })
 })

@@ -92,26 +92,6 @@ export function makeSources(deps: {
         .slice(0, 20)
         .map((t) => `- ${t.description} (${t.owner}${t.due ? ', due ' + t.due : ''})`)
       if (lines.length) L.push('Open tasks:\n' + lines.join('\n'))
-      // Recent Google Chat from the people in this meeting (only present with the API connection).
-      const first = d.attendees
-        .map((x) => x.name.split(/\s+/)[0].toLowerCase())
-        .filter((n) => n.length >= 3)
-      if (first.length) {
-        const chat = (
-          db
-            .prepare(
-              "SELECT sender, text, space_name AS sp FROM chat_messages WHERE created_at > datetime('now','-7 days') ORDER BY created_at DESC LIMIT 60"
-            )
-            .all() as { sender: string; text: string; sp: string }[]
-        )
-          .filter((m) => first.some((n) => m.sender.toLowerCase().startsWith(n)))
-          .slice(0, 5)
-        if (chat.length)
-          L.push(
-            'Recent Google Chat with these people:\n' +
-              chat.map((m) => `- ${m.sender} in ${m.sp}: ${m.text.slice(0, 160)}`).join('\n')
-          )
-      }
       if (d.emails.length)
         L.push(
           'Recent emails with these people:\n' +
@@ -120,21 +100,6 @@ export function makeSources(deps: {
               .map((e) => `- ${e.subject}`)
               .join('\n')
         )
-      if (d.attendees.length) {
-        const names = [...new Set(d.attendees.map((a) => a.name.toLowerCase()))]
-        const chats = db
-          .prepare(
-            `SELECT sender, space_name AS spaceName, text FROM chat_messages
-              WHERE lower(sender) IN (${names.map(() => '?').join(',')})
-              ORDER BY created_at DESC LIMIT 5`
-          )
-          .all(...names) as { sender: string; spaceName: string; text: string }[]
-        if (chats.length)
-          L.push(
-            'Recent Google Chat messages:\n' +
-              chats.map((c) => `- ${c.sender} (${c.spaceName}): ${c.text}`).join('\n')
-          )
-      }
       return { title: d.event.title, text: L.join('\n\n') }
     },
     week(weekStart) {
@@ -177,7 +142,7 @@ export function makeSources(deps: {
           : 'No meetings today.'
       )
       // The rest of the picture: who is in the meetings, what people owe me, replies I owe,
-      // and what came out of meetings, mail and chat.
+      // and what came out of meetings and mail.
       const guestLines = events
         .map((e) => {
           const g = (loadDetail(db, e.id)?.detail.guests ?? [])
@@ -238,7 +203,7 @@ export function makeSources(deps: {
       const ins = listInsights(db, 'new', 40).slice(0, 8)
       if (ins.length)
         L.push(
-          'New from meetings, mail and chat:\n' +
+          'New from meetings and mail:\n' +
             ins
               .map(
                 (i) => `- ${i.kind}: ${i.text}${i.owner ? ` (${i.owner})` : ''} [${i.sourceLabel}]`
@@ -268,18 +233,6 @@ export function makeSources(deps: {
               .slice(0, 15)
               .map((t) => `- ${t.description} (${t.owner}${t.due ? ', due ' + t.due : ''})`)
               .join('\n')
-        )
-      const chats = db
-        .prepare(
-          `SELECT sender, space_name AS spaceName, text FROM chat_messages
-            WHERE lower(sender) = lower(?) OR lower(space_name) LIKE '%' || lower(?) || '%'
-            ORDER BY created_at DESC LIMIT 5`
-        )
-        .all(d.name, d.name) as { sender: string; spaceName: string; text: string }[]
-      if (chats.length)
-        L.push(
-          'Recent Google Chat messages:\n' +
-            chats.map((c) => `- ${c.sender} (${c.spaceName}): ${c.text}`).join('\n')
         )
       return { name: d.name, text: L.join('\n\n') }
     }

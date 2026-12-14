@@ -218,8 +218,7 @@ const fakeScript = createServer((req, res) => {
             sections: {
               calendar: { ok: true },
               mail: { ok: true },
-              meet: { ok: true },
-              chat: { ok: true }
+              meet: { ok: true }
             }
           }
         : action === 'calendar'
@@ -261,9 +260,7 @@ const fakeScript = createServer((req, res) => {
                 resync: false,
                 selfEmail: me
               }
-            : action === 'chat'
-              ? { messages: [] }
-              : action === 'meet'
+            : action === 'meet'
                 ? { files: [] }
                 : action === 'mailBodies'
                   ? { threads: [] }
@@ -305,6 +302,10 @@ const child = spawn(
     '--use-angle=swiftshader',
     '--enable-unsafe-swiftshader',
     '--ignore-gpu-blocklist',
+    // A covered or hidden test window must not have its timers slowed, or typed answers time out.
+    '--disable-background-timer-throttling',
+    '--disable-renderer-backgrounding',
+    '--disable-backgrounding-occluded-windows',
     `--remote-debugging-port=${PORT}`,
     `--user-data-dir=${userData}`
   ],
@@ -371,6 +372,13 @@ const check = (name, ok, extra = '') => {
 }
 const setValue = (sel, v, proto = 'HTMLInputElement') =>
   `(()=>{const t=document.querySelector(${JSON.stringify(sel)});Object.getOwnPropertyDescriptor(window.${proto}.prototype,'value').set.call(t,${JSON.stringify(v)});t.dispatchEvent(new Event('input',{bubbles:true}))})()`
+// Waits for a page expression to turn true. Saving a note and loading the editor take longer on a
+// busy machine, so a single fixed pause is not enough.
+const until = async (page, expr, ms = 10_000) => {
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(200))
+    if (await page.ev(expr)) return true
+  return false
+}
 const keydown = (key, ctrl = false, shift = false) =>
   `window.dispatchEvent(new KeyboardEvent('keydown',{key:${JSON.stringify(key)},ctrlKey:${ctrl},shiftKey:${shift},bubbles:true}))`
 
@@ -589,11 +597,11 @@ try {
   await main.ev(
     `document.querySelector('input[aria-label="Note title"]').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))`
   )
-  await sleep(1500)
   check(
     'typed title creates a note that opens',
-    await main.ev(
-      `!!document.querySelector('input[aria-label="Note title"]') && document.querySelector('input[aria-label="Note title"]').value === 'Planning chat'`
+    await until(
+      main,
+      `document.querySelector('input[aria-label="Note title"]')?.value === 'Planning chat' && !!document.querySelector('.ProseMirror')`
     )
   )
 
@@ -929,10 +937,10 @@ try {
   await cap.ev(
     `document.querySelector('textarea[aria-label="Quick note"]').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))`
   )
-  await sleep(1500)
   check(
     'quick note becomes an ad hoc note',
-    await main.ev(
+    await until(
+      main,
       `window.api.invoke('notes:list').then(r=>r.ok && r.data.some(n=>n.title==='Vendor call thoughts'))`
     )
   )
@@ -1430,13 +1438,13 @@ try {
   sdb
     .prepare(
       `INSERT INTO insights (id, kind, text, owner, due, confidence, source_type, source_ref, source_label, source_snippet, source_at, dedupe_key)
-       VALUES ('11111111-2222-4333-8444-555555555555','ask','Send Priya the budget numbers','Me','2026-11-20',0.8,'chat','{"space":"dm:Priya"}','Chat · Priya · Nov 14','Can you send me the budget numbers by Friday?','2026-11-14T15:00:00Z','ask:budget-numbers-priya')`
+       VALUES ('11111111-2222-4333-8444-555555555555','ask','Send Priya the budget numbers','Me','2026-11-20',0.8,'email','{}','Email · Priya · Nov 14','Can you send me the budget numbers by Friday?','2026-11-14T15:00:00Z','ask:budget-numbers-priya')`
     )
     .run()
   sdb
     .prepare(
       `INSERT INTO insights (id, kind, text, owner, due, confidence, source_type, source_ref, source_label, source_snippet, source_at, dedupe_key)
-       VALUES ('99999999-2222-4333-8444-555555555555','decision','Cutover moves to Dec 4',NULL,NULL,0.8,'chat','{"space":"dm:Priya"}','Chat · Priya · Nov 14','We agreed the cutover moves to Dec 4.','2026-11-14T15:00:00Z','decision:cutover-dec-4')`
+       VALUES ('99999999-2222-4333-8444-555555555555','decision','Cutover moves to Dec 4',NULL,NULL,0.8,'email','{}','Email · Priya · Nov 14','We agreed the cutover moves to Dec 4.','2026-11-14T15:00:00Z','decision:cutover-dec-4')`
     )
     .run()
   sdb.close()
@@ -1451,7 +1459,7 @@ try {
   check(
     'the Action Center shows what matters with a readable source',
     (await text()).includes('Send Priya the budget numbers') &&
-      (await text()).includes('Chat · Priya · Nov 14'),
+      (await text()).includes('Email · Priya · Nov 14'),
     (await text()).slice(0, 600)
   )
   check(
@@ -1459,12 +1467,12 @@ try {
     !(await text()).includes('Cutover moves to Dec 4')
   )
   await main.shot('07-inbox.png')
-  // A run of the intake files the seeded chat decision into a note on its own.
+  // A run of the intake files the seeded email decision into a note on its own.
   await main.ev(`window.api.invoke('inbox:refresh')`)
   await main.ev(`document.querySelector('[data-testid=ac-section-facts]')?.click()`)
   await sleep(1500)
   check(
-    'a decision from chat is filed on its own, marked Auto, with Looks right and Undo',
+    'a decision from email is filed on its own, marked Auto, with Looks right and Undo',
     await main.ev(
       `(()=>{const t=document.querySelector('[data-testid=filed-auto]')?.innerText ?? '';return t.includes('Cutover moves to Dec 4') && t.includes('Auto') && t.includes('Looks right') && t.includes('Undo')})()`
     )
@@ -1545,8 +1553,6 @@ try {
   )
   await main.shot('07h-timeline.png')
   await main.ev(`document.querySelector('[data-testid=world-back]')?.click()`)
-  await sleep(1500)
-  await main.ev(`document.querySelector('[data-testid=world-back]')?.click()`)
   await sleep(800)
   check(
     'Back returns to the normal viewer',
@@ -1554,11 +1560,8 @@ try {
       `!document.querySelector('[data-testid=world-app]') && !!document.querySelector('[data-testid=ac-section-facts]')`
     )
   )
-  // The Email and Chat lists are sections of the same page (no orphaned pages).
-  for (const [id, label] of [
-    ['mail', 'Email'],
-    ['chat', 'Chat']
-  ]) {
+  // The Email list is a section of the same page (no orphaned pages).
+  for (const [id, label] of [['mail', 'Email']]) {
     await main.ev(`document.querySelector('[data-testid=ac-section-${id}]')?.click()`)
     await sleep(500)
     check(
@@ -1582,13 +1585,13 @@ try {
   check(
     'accepting writes a task with a link back to the source',
     ibxText.includes(
-      'Send Priya the budget numbers [Chat · Priya · Nov 14](nm://src/11111111-2222-4333-8444-555555555555)'
+      'Send Priya the budget numbers [Email · Priya · Nov 14](nm://src/11111111-2222-4333-8444-555555555555)'
     )
   )
   check(
     'the task list shows the source, not the link syntax',
     await main.ev(
-      `window.api.invoke('tasks:list').then(r=>r.ok && r.data.some(t=>t.description==='Send Priya the budget numbers' && t.sourceLabel==='Chat · Priya · Nov 14'))`
+      `window.api.invoke('tasks:list').then(r=>r.ok && r.data.some(t=>t.description==='Send Priya the budget numbers' && t.sourceLabel==='Email · Priya · Nov 14'))`
     )
   )
 
@@ -1783,7 +1786,7 @@ try {
     'no one is asked to create a Google project or paste a client ID',
     !(await text()).includes('Client ID') &&
       !(await text()).includes('Google Cloud Console') &&
-      (await main.ev(`!!document.querySelector('[data-testid=google-signin]')`))
+      (await main.ev(`!!document.querySelector('[data-testid=google-options]')`))
   )
   const verify = await main.ev(
     `window.api.invoke('google:bridge-verify').then(r=>r.data && r.data.code)`
@@ -1797,10 +1800,6 @@ try {
     `window.api.invoke('google:bridge-script').then(r=>r.data.script.includes('BRIDGE_VERSION') && !r.data.script.includes('__NOTE_MANAGER_TOKEN__'))`
   )
   check('copied script has the private key filled in', script === true)
-  const chat = await main.ev(
-    `window.api.invoke('chat:overview').then(r=>r.ok && Array.isArray(r.data.conversations) && r.data.source)`
-  )
-  check('chat overview works with nothing connected', chat === 'none', String(chat))
   await main.shot('06-settings.png')
   const tz = await main.ev(`window.api.invoke('settings:get').then(r=>r.data.timezone)`)
   check('time zone setting present', typeof tz === 'string' && tz.includes('/'), tz)

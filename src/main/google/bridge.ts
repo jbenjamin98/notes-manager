@@ -3,9 +3,7 @@ import type { MailBody } from './mailBody'
 import type { CalendarScrape } from '../calendar/sync'
 import type { CrawlOptions, GmailScrape } from '../gmail/sync'
 import type { RawRow } from '../gmail/parse'
-import type { ChatIn } from '../chat/types'
-import type { MeetArtifact } from './api'
-import { gmailTimeTitle } from './api'
+import { gmailTimeTitle, type MeetArtifact } from './shapes'
 
 /**
  * Client for the Apps Script bridge (google-bridge/Code.gs). The call goes through the signed-in
@@ -41,7 +39,7 @@ export const QUOTA_RE =
   /quota exceeded|rate[- ]?limit|too many requests|user-?rate-?limit|units per minute|resource_exhausted/i
 
 /** Actions that read a lot of mail: only one at a time, a moment apart, so we stay under the quota. */
-const HEAVY = new Set(['mail', 'mailBodies', 'chat', 'snapshot'])
+const HEAVY = new Set(['mail', 'mailBodies', 'snapshot'])
 
 export class BridgeError extends Error {
   constructor(
@@ -122,22 +120,6 @@ const MeetData = z.object({
       text: z.string()
     })
   )
-})
-const ChatData = z.object({
-  messages: z.array(
-    z.object({
-      id: z.string(),
-      space: z.string(),
-      spaceType: z.enum(['dm', 'group', 'space']),
-      sender: z.string(),
-      text: z.string(),
-      createdAt: z.string(),
-      mentionsMe: z.boolean(),
-      fromMe: z.boolean(),
-      thread: z.string().nullable()
-    })
-  ),
-  coverage: z.string().optional()
 })
 
 const MailBodies = z.object({
@@ -267,6 +249,10 @@ export class BridgeClient {
       (/html/i.test(type) && /ServiceLogin|signin|Sign in/i.test(body))
     )
       throw new BridgeError('needs-login', 'Sign in to Google again.')
+    // A private script answers 401 when the app has no Google session of its own (a browser
+    // sign-in does not count), so this must offer the Sign in button.
+    if (res.status === 401)
+      throw new BridgeError('needs-login', 'Google wants you to sign in inside Note Manager.')
     if (
       res.status === 403 ||
       (/administrator|not allowed|policy/i.test(body.slice(0, 600)) && !/^\s*[{[]/.test(body))
@@ -461,22 +447,5 @@ export class BridgeClient {
       'mail text'
     )
     return d.threads
-  }
-
-  async chat(days = 7): Promise<ChatIn[]> {
-    const d = this.parse(ChatData, await this.raw('chat', { days }), 'chat')
-    return d.messages.map((m) => ({
-      id: m.id,
-      space: m.space,
-      spaceName: m.space.startsWith('dm:') ? 'Direct message' : m.space,
-      spaceType: m.spaceType,
-      sender: m.sender,
-      senderId: null,
-      text: m.text.slice(0, 4000),
-      createdAt: m.createdAt,
-      thread: m.thread,
-      mentionsMe: m.mentionsMe,
-      fromMe: m.fromMe
-    }))
   }
 }

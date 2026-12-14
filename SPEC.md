@@ -67,17 +67,17 @@ The Desktop folder is backed up to Google Drive by Drive for Desktop (real local
 - **All business logic in main-process services** (Vault, Indexer, Tasks, Entities, GoogleBridge, NudgeEngine, LlmRouter, Assistant). UI, Co-Pilot "Apply", and Quick-Capture call the same service methods: one write path.
 - **Renderer:** TipTap/ProseMirror rich text editor over plain Markdown files (see decision 120), Zustand + event invalidation, `cmdk`, `d3-force`/`d3-cloud`, custom calendar grid.
 
-## 5. Google Workspace: OAuth first, private Apps Script second, no screen-reading
+## 5. Google Workspace: a private Apps Script, no screen-reading
 
 Superseded 2026-11-14 (decisions 59 to 62). The hidden-window scrapers (calendar agenda chips, Gmail grid, event click-through) and their parsers were deleted; they were slow, broke with Google UI changes and could not see Chat or Meet notes.
 
-- **Ladder per section (calendar, mail, Meet notes, Chat):** official OAuth APIs (`google/oauth.ts`, `api.ts`, `connector.ts`) when connected, otherwise the user's own **Apps Script web app** (`google-bridge/Code.gs`, client `google/bridge.ts`), otherwise "signed out" with the last good data kept (`google/hub.ts`).
+- **Ladder per section (calendar, mail, Meet notes, Chat):** the user's own **Apps Script web app** (`google-bridge/Code.gs`, client `google/bridge.ts`), otherwise "signed out" with the last good data kept (`google/hub.ts`).
 - **The bridge:** a read-only script the user pastes into their own Google account (Execute as: Me, Access: only myself). It uses the Calendar and Gmail advanced services plus Drive/Docs. Auth is the signed-in Google session cookies (`persist:work-google`, plain HTTPS `session.fetch`, nothing rendered) plus a random per-install token that the app substitutes into the copied script (`google:bridge-script`, token in the secret store). Responses are validated with zod; a version/contract handshake (`MIN_BRIDGE_VERSION`, `CONTRACT`), sign-in-redirect and admin-block detection, retry with jitter for network and timeouts only, and single-flight calls. Mail is incremental by Gmail history id. Calendar event ids match the web format, so notes keep linking. The script is bundled with `?raw`; its handlers run in Node `vm` tests against fake Google services.
 - **Meet notes and transcripts:** matched to the exact meeting through the event's attached documents (`event_attachments`, migration 10), falling back to the title and time; written once per file id into the meeting note.
-- **Chat:** complete only through OAuth with the Chat API enabled (all DMs, group chats, spaces, mentions, own messages). Through the bridge it is partial and the UI says so. See decision 60.
+- **Chat:** removed (decision 137). Before that it was partial, and the UI said so. The script reads Chat's own notification emails (mentions and missed direct messages) and an optional "Note Manager Chat Log" sheet. See decision 136.
 - **Setup and health:** Settings → Google shows a four-row card (Calendar, Mail, Meeting notes, Chat) with source, last sync and a plain state, plus a setup wizard (`BridgeSetup.tsx`): copy script, copy settings file, deploy, paste the address, Verify (ping and self-test per section). A failed sync never replaces good data.
 - **Still visible windows (user acts in them):** sign-in (`openLogin`), reading an email thread, and the pre-filled compose window. Nothing is sent without the user.
-- **Findings kept from the original spike:** Okta + 2FA/YubiKey sign-in works in the embedded session (daily re-auth is expected); the admin disables Gmail basic-HTML; at the user's workplace a Google Cloud project cannot be created, so OAuth waits on an IT-provided client while the bridge carries Calendar, Mail and Meet notes.
+- **Findings kept from the original spike:** Okta + 2FA/YubiKey sign-in works in the embedded session (daily re-auth is expected); the admin disables Gmail basic-HTML; at the user's workplace a Google Cloud project cannot be created, so direct Google sign-in was removed (decision 136).
 
 ## 6. Proactive Executive Co-Pilot (deterministic rule engine)
 
@@ -271,3 +271,7 @@ Chat (LLM): brain-dump → typed proposals (`create_note, create_task, update_ta
 134. **The library is gone; the timeline is simpler.** The Library scene, the podium and its generated models were removed (insights live on the timeline and in the Action Center). Each month on the timeline shows one floating marker per kind of thing made (generated model, count badge); hovering shows a summary (count and the latest five titles), clicking opens the newest. The curved offshoot ribbons were removed.
 
 135. **Timeline markers are one star shape.** Per month and kind, a single tinted star floats above the walkway on a line of light that rises from the aurora path to it, with a count; hover shows a summary, click opens the newest. Markers shrink while the avatar walks beneath them so they never cover it. Model geometry must bake the node transform (`firstGeometry`) because quantized models keep their scale/offset on the node.
+
+136. **Direct Google sign-in (OAuth) is gone (supersedes the OAuth parts of 59 to 62, 70 and 78).** The company would not grant a client, so the OAuth code, the official API readers, full Chat, the built-in client at build time and the IT request document were removed. The private Apps Script is the only Google source. Settings files that still name a method or client load, and those fields are ignored; a saved refresh token or client secret is deleted at start.
+
+137. **Google Chat is gone.** Without the Chat API the app could only see notification emails, too partial to rely on. Triage, the Chat page, the chat nudge, the script's chat action and its spreadsheet permission were removed; migration 21 drops the stored chat tables and chat-sourced insights (the database is backed up first). The Co-Pilot's own chat is unaffected.

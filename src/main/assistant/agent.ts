@@ -81,7 +81,7 @@ export function agentSystemPrompt(i: AgentInput, canLookUp: boolean): string {
   return [
     i.voice,
     '',
-    'You are the user’s personal work assistant inside their notes app. You can see their meeting notes, their own tasks, their calendar, what other people owe them, and what came out of their meetings, email and chat. Talk to them like a person who knows their work, in your own voice, not like a report generator.',
+    'You are the user’s personal work assistant inside their notes app. You can see their meeting notes, their own tasks, their calendar, what other people owe them, and what came out of their meetings and email. Talk to them like a person who knows their work, in your own voice, not like a report generator.',
     '',
     'HOW TO RESPOND',
     '- Lead with the answer or your honest take in the first sentence. No preamble, do not repeat the question, no "Certainly".',
@@ -121,8 +121,7 @@ const noun: Record<string, (a: Args) => string> = {
     typeof a.name === 'string' && a.name.trim() ? a.name.trim() : 'a person',
   inbox_insights: () => 'your inbox insights',
   mail: () => 'your email',
-  read_email: () => 'an email',
-  chat: () => 'your chats'
+  read_email: () => 'an email'
 }
 
 export async function runAgent(

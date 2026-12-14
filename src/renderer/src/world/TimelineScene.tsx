@@ -7,6 +7,8 @@ import {
   Color,
   DoubleSide,
   Float32BufferAttribute,
+  MathUtils,
+  Vector3,
   type Group,
   type Mesh,
   type ShaderMaterial
@@ -43,10 +45,14 @@ void main() {
   float s1 = 0.5 + 0.22 * sin(along * 0.33 - uTime * 0.7) + 0.08 * sin(along * 0.9 + uTime);
   float s2 = 0.5 + 0.25 * sin(along * 0.27 + 2.0 + uTime * 0.55) + 0.07 * sin(along * 0.7 - uTime * 1.2);
   float s3 = 0.5 + 0.2 * sin(along * 0.4 + 4.0 - uTime * 0.45);
-  float a1 = exp(-pow((v - s1) * 6.0, 2.0));
-  float a2 = exp(-pow((v - s2) * 7.0, 2.0));
-  float a3 = exp(-pow((v - s3) * 8.0, 2.0));
-  float haze = exp(-pow((v - 0.5) * 2.6, 2.0));
+  float d1 = (v - s1) * 6.0;
+  float a1 = exp(-d1 * d1);
+  float d2 = (v - s2) * 7.0;
+  float a2 = exp(-d2 * d2);
+  float d3 = (v - s3) * 8.0;
+  float a3 = exp(-d3 * d3);
+  float dh = (v - 0.5) * 2.6;
+  float haze = exp(-dh * dh);
   vec3 g = vec3(0.25, 1.0, 0.6);
   vec3 b = vec3(0.3, 0.6, 1.0);
   vec3 p = vec3(0.75, 0.4, 1.0);
@@ -361,6 +367,8 @@ export default function TimelineScene({
   const sky = useRef<Group>(null)
   const st = useRef({ x: frac * L, heading: 0, target: frac * L })
   const { camera, controls } = useThree()
+  const [from] = useState(() => ({ x: frac * L, z: pathZ(frac * L) }))
+  const ride = useRef({ ...from })
 
   useFrame((_, dtRaw) => {
     const dt = Math.min(dtRaw, 0.1)
@@ -396,19 +404,29 @@ export default function TimelineScene({
       body.current.rotation.y =
         s.heading - (moving ? Math.sign(dx) : 0) * (pathZ(s.x + 0.5) - pathZ(s.x - 0.5))
     }
-    // The camera rides along beside the avatar.
-    const c = controls as unknown as {
-      target: { x: number; lerp: (v: unknown, k: number) => void }
-    } | null
+    // The camera rides along beside the avatar. It moves by steps, so your own pan is kept.
+    const c = controls as unknown as { target: Vector3 } | null
     if (c) {
-      const prev = c.target.x
-      const nx = prev + (s.x - prev) * (1 - Math.exp(-4 * dt))
-      const tz = (c.target as unknown as { z: number }).z
-      const nz = tz + (pathZ(s.x) - tz) * (1 - Math.exp(-4 * dt))
-      camera.position.x += nx - prev
-      camera.position.z += nz - tz
-      c.target.x = nx
-      ;(c.target as unknown as { z: number }).z = nz
+      const ease = 1 - Math.exp(-4 * dt)
+      const r = ride.current
+      const stepX = (s.x - r.x) * ease
+      const stepZ = (pathZ(s.x) - r.z) * ease
+      r.x += stepX
+      r.z += stepZ
+      c.target.x += stepX
+      c.target.z += stepZ
+      camera.position.x += stepX
+      camera.position.z += stepZ
+      // Only so far from the avatar.
+      const backX = MathUtils.clamp(c.target.x - r.x, -8, 8) - (c.target.x - r.x)
+      const backY = MathUtils.clamp(c.target.y, 0, 6) - c.target.y
+      const backZ = MathUtils.clamp(c.target.z - r.z, -6, 6) - (c.target.z - r.z)
+      c.target.x += backX
+      c.target.y += backY
+      c.target.z += backZ
+      camera.position.x += backX
+      camera.position.y += backY
+      camera.position.z += backZ
     }
   })
 
@@ -416,8 +434,8 @@ export default function TimelineScene({
   return (
     <>
       <CameraStart
-        pos={[0, 5.2, 12]}
-        target={[0, 1.2, -1]}
+        pos={[from.x, 5.2, from.z + 13]}
+        target={[from.x, 1.2, from.z]}
         min={4}
         max={26}
         maxPolar={Math.PI / 2.1}
@@ -428,7 +446,7 @@ export default function TimelineScene({
       <directionalLight position={[4, 9, 7]} intensity={1.2} color="#e0e6ff" />
       {/* the sky and drifting lights travel with the avatar */}
       <group ref={sky}>
-        <Aurora position={[0, 15, -50]} width={170} height={26} />
+        <Aurora position={[0, 19, 0]} radius={74} height={30} />
         <Sparkles
           count={160}
           scale={[44, 7, 14]}

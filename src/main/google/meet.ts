@@ -3,7 +3,7 @@ import { quickSummary, renderQuickSummary } from '../assistant/local/extract'
 import type { Vault } from '../vault/vault'
 import { openEventNote } from '../calendar/openEvent'
 import { seriesKey } from '../../shared/series'
-import type { MeetArtifact } from './api'
+import type { MeetArtifact } from './shapes'
 
 /**
  * Gemini's meeting notes land in Drive as "<Meeting title> - Notes by Gemini". This matches each

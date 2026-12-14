@@ -16,6 +16,13 @@ const client = (fetchImpl: (u: string) => Promise<Response>, extra = {}): Bridge
     ...extra
   })
 
+describe('signing in', () => {
+  it('treats a 401 as needing sign-in, so the Sign in button is offered', async () => {
+    const c = client(async () => new Response('Unauthorized', { status: 401 }))
+    await expect(c.ping()).rejects.toMatchObject({ code: 'needs-login' })
+  })
+})
+
 describe('Google rate limits', () => {
   it("turns Gmail's quota answer into a plain 'try again soon' error", async () => {
     const c = client(async () =>
@@ -40,14 +47,14 @@ describe('Google rate limits', () => {
       await new Promise((r) => setTimeout(r, 5))
       running--
       return json(
-        new URL(u).searchParams.get('action') === 'chat'
-          ? { messages: [] }
+        new URL(u).searchParams.get('action') === 'mailBodies'
+          ? { threads: [] }
           : { rows: [], nextPageToken: null, historyId: '1', resync: false, selfEmail: 'me@x.com' }
       )
     })
     await Promise.all([
       c.mail({ days: 3, maxPages: 1 }),
-      c.chat(1),
+      c.mailBodies(['t1']),
       c.mail({ days: 5, maxPages: 1 })
     ])
     expect(peak).toBe(1)

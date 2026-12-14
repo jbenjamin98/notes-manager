@@ -20,7 +20,7 @@ interface Case {
   not?: string[]
 }
 
-const chat = (lines: [string, string, boolean?][]): Utterance[] =>
+const talk = (lines: [string, string, boolean?][]): Utterance[] =>
   lines.map(([who, text, fromMe]) => ({ who, text, fromMe: !!fromMe }))
 
 const CASES: Case[] = [
@@ -87,31 +87,31 @@ const CASES: Case[] = [
     ]
   },
   {
-    name: 'chat: a proposal that gets agreement is a decision',
-    source: 'chat',
+    name: 'conversation: a proposal that gets agreement is a decision',
+    source: 'meeting',
     run: () =>
       extractFromUtterances(
-        chat([
+        talk([
           ['Priya', 'I think option B is cleaner for the cutover, how about we go with that?'],
           ['Joe', '+1 works for me'],
           ['Priya', 'ok great']
         ]),
-        ctx('chat')
+        ctx('meeting')
       ),
     expect: [['decision', 'option B']]
   },
   {
-    name: 'chat: asks to me, my promises, risks, and an unanswered question',
-    source: 'chat',
+    name: 'conversation: asks to me, my promises, risks and questions',
+    source: 'meeting',
     run: () =>
       extractFromUtterances(
-        chat([
+        talk([
           ['Priya', 'Can you send me the budget numbers by EOD?'],
           ['Me', "I'll get that over to you this afternoon", true],
           ['Joe', 'Heads up, we are blocked on the firewall change until security signs off'],
           ['Joe', 'Does anyone know who owns the vendor contract?']
         ]),
-        ctx('chat')
+        ctx('meeting')
       ),
     expect: [
       ['ask', 'budget numbers'],
@@ -119,21 +119,6 @@ const CASES: Case[] = [
       ['risk', 'firewall'],
       ['question', 'vendor contract']
     ]
-  },
-  {
-    name: 'chat: an answered question is not open, and small talk is ignored',
-    source: 'chat',
-    run: () =>
-      extractFromUtterances(
-        chat([
-          ['Joe', 'Does anyone know who owns the vendor contract?'],
-          ['Sarah', 'Legal does'],
-          ['Joe', 'Thanks! Have a great weekend everyone']
-        ]),
-        ctx('chat')
-      ),
-    expect: [],
-    not: ['vendor contract', 'weekend']
   },
   {
     name: 'email body: quoted history and signature are ignored',
@@ -201,8 +186,8 @@ describe('insight extraction (rules)', () => {
     const out = extractFromText('Sarah will send the revised plan by Friday.', ctx('meeting'))
     expect(out[0]).toMatchObject({ kind: 'action', owner: 'Sarah', due: '2026-11-20' })
     const mine = extractFromUtterances(
-      chat([['Priya', 'Can you review this tomorrow?']]),
-      ctx('chat')
+      talk([['Priya', 'Can you review this tomorrow?']]),
+      ctx('meeting')
     )
     expect(mine[0]).toMatchObject({ kind: 'ask', owner: 'Me', due: '2026-11-15' })
   })

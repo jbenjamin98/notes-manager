@@ -88,98 +88,84 @@ function wrap(
   shown.forEach((l, i) => g.fillText(l, x, y + i * lh + 24))
 }
 
-/** A task as an illustrated quest poster: parchment, an emblem for how big the quest is, the wording and the reward date. */
+const shortDate = (iso: string): string =>
+  new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+
+/** A task as a card on the quest board: priority stripe, the wording, due date and who it is for. */
 export function posterTexture(t: TaskItem, today: string): CanvasTexture {
-  const w = 512
-  const h = 132
+  const w = 646
+  const h = 256
   const c = document.createElement('canvas')
   c.width = w
   c.height = h
   const g = c.getContext('2d')!
-  // Parchment with a torn edge.
-  const rough = (i: number): number => ((Math.sin(i * 12.9898) * 43758.5453) % 1) * 4
-  g.beginPath()
-  g.moveTo(4, 4)
-  for (let x = 4; x <= w - 4; x += 16) g.lineTo(x, 3 + Math.abs(rough(x)))
-  for (let y = 4; y <= h - 4; y += 16) g.lineTo(w - 3 - Math.abs(rough(y + 100)), y)
-  for (let x = w - 4; x >= 4; x -= 16) g.lineTo(x, h - 3 - Math.abs(rough(x + 200)))
-  for (let y = h - 4; y >= 4; y -= 16) g.lineTo(3 + Math.abs(rough(y + 300)), y)
-  g.closePath()
-  const grad = g.createLinearGradient(0, 0, w, h)
-  grad.addColorStop(0, '#f0dfb0')
-  grad.addColorStop(1, '#d9c08a')
-  g.fillStyle = grad
-  g.fill()
-  g.lineWidth = 2
-  g.strokeStyle = 'rgba(90, 60, 20, 0.55)'
-  g.stroke()
-  // Emblem: skull-and-swords for big quests, a shield for middling ones, a scroll for small ones.
-  const ink = '#4a3015'
-  g.strokeStyle = ink
-  g.fillStyle = ink
-  g.lineWidth = 4
-  g.lineCap = 'round'
-  const ex = 52
-  const ey = 62
-  if (t.priority === 'High') {
-    g.beginPath()
-    g.moveTo(ex - 26, ey - 26)
-    g.lineTo(ex + 26, ey + 26)
-    g.moveTo(ex + 26, ey - 26)
-    g.lineTo(ex - 26, ey + 26)
-    g.stroke()
-    g.fillStyle = '#e8d5a0'
-    g.beginPath()
-    g.arc(ex, ey - 3, 15, 0, Math.PI * 2)
-    g.fill()
-    g.stroke()
-    g.fillStyle = ink
-    g.fillRect(ex - 8, ey - 7, 5, 6)
-    g.fillRect(ex + 3, ey - 7, 5, 6)
-  } else if (t.priority === 'Medium') {
-    g.beginPath()
-    g.moveTo(ex - 20, ey - 24)
-    g.lineTo(ex + 20, ey - 24)
-    g.lineTo(ex + 20, ey + 4)
-    g.quadraticCurveTo(ex + 18, ey + 24, ex, ey + 30)
-    g.quadraticCurveTo(ex - 18, ey + 24, ex - 20, ey + 4)
-    g.closePath()
-    g.stroke()
-    g.beginPath()
-    g.moveTo(ex, ey - 24)
-    g.lineTo(ex, ey + 30)
-    g.moveTo(ex - 20, ey - 6)
-    g.lineTo(ex + 20, ey - 6)
-    g.stroke()
-  } else {
-    g.strokeRect(ex - 22, ey - 22, 44, 44)
-    g.lineWidth = 3
-    for (let i = 0; i < 4; i++) {
-      g.beginPath()
-      g.moveTo(ex - 14, ey - 12 + i * 9)
-      g.lineTo(ex + 14, ey - 12 + i * 9)
-      g.stroke()
-    }
-  }
-  g.fillStyle = '#3b2610'
-  g.font = '700 26px Georgia, "Times New Roman", serif'
-  wrap(g, t.description, 100, 14, w - 130, 2, 30)
+  const sans = 'Inter, "Segoe UI", system-ui, sans-serif'
+  const stripe = PRIORITY[t.priority ?? ''] ?? '#5b8cff'
   const overdue = t.status === 'open' && t.due !== null && t.due < today
-  g.font = 'italic 600 21px Georgia, serif'
-  g.fillStyle = overdue ? '#9b1c1c' : '#6b4a1e'
-  const bits = [
-    t.due ? `${overdue ? 'OVERDUE' : 'Reward by'} ${t.due.slice(5)}` : 'No deadline',
-    t.people?.length ? `for ${t.people[0]}` : ''
-  ].filter(Boolean)
-  g.fillText(bits.join('  ·  '), 100, h - 18)
-  if (t.stage === 'blocked' || t.status === 'canceled') {
-    g.fillStyle = '#a32020'
-    g.beginPath()
-    g.arc(w - 30, h - 32, 14, 0, Math.PI * 2)
-    g.fill()
+  // Paper kept below the bloom threshold, so the wording stays crisp.
+  g.beginPath()
+  g.roundRect(4, 4, w - 8, h - 8, 26)
+  g.fillStyle = '#ded6c2'
+  g.fill()
+  g.save()
+  g.clip()
+  g.fillStyle = stripe
+  g.fillRect(0, 0, 24, h)
+  g.restore()
+  if (t.stage === 'blocked') {
+    g.lineWidth = 8
+    g.strokeStyle = '#a32d2d'
+    g.stroke()
+  }
+  g.fillStyle = '#231a0e'
+  g.font = `600 44px ${sans}`
+  wrap(g, t.description, 52, 30, w - 84, 2, 54)
+  g.font = `600 32px ${sans}`
+  const due = t.due ? `${overdue ? 'Overdue · ' : 'Due '}${shortDate(t.due)}` : 'No date'
+  const pill = g.measureText(due).width + 36
+  g.beginPath()
+  g.roundRect(48, h - 74, pill, 50, 25)
+  g.fillStyle = overdue ? '#a32d2d' : 'rgba(35, 26, 14, 0.12)'
+  g.fill()
+  g.fillStyle = overdue ? '#f6e9e0' : '#4d3f28'
+  g.textBaseline = 'middle'
+  g.fillText(due, 66, h - 48)
+  const who = t.people?.[0]
+  if (who) {
+    g.textAlign = 'right'
+    g.fillStyle = '#4d3f28'
+    let name = who
+    while (g.measureText(name).width > w - pill - 120 && name.length > 2) name = name.slice(0, -2)
+    g.fillText(name === who ? name : name + '…', w - 32, h - 48)
   }
   const tex = new CanvasTexture(c)
   tex.colorSpace = SRGBColorSpace
-  tex.anisotropy = 4
+  tex.anisotropy = 8
+  return tex
+}
+
+/** A rounded area of the board: a column, the blocked strip or the closed tray. */
+export function zoneTexture(
+  width: number,
+  height: number,
+  fill: string,
+  stroke: string,
+  dashed = false
+): CanvasTexture {
+  const px = 100
+  const c = document.createElement('canvas')
+  c.width = Math.round(width * px)
+  c.height = Math.round(height * px)
+  const g = c.getContext('2d')!
+  g.beginPath()
+  g.roundRect(3, 3, c.width - 6, c.height - 6, 18)
+  g.fillStyle = fill
+  g.fill()
+  g.lineWidth = 3
+  g.strokeStyle = stroke
+  if (dashed) g.setLineDash([14, 10])
+  g.stroke()
+  const tex = new CanvasTexture(c)
+  tex.colorSpace = SRGBColorSpace
   return tex
 }

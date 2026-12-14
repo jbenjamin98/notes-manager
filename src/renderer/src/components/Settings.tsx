@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
-import type { CalendarStatus, GmailStatus, LabelHandler, Output, ThemeMode } from '@shared/contract'
+import type { GmailStatus, LabelHandler, Output, ThemeMode } from '@shared/contract'
 import { relativeTime } from '../format'
 import { NUDGE_RULES } from '../nudgeRules'
 import { ArrowLeftIcon } from './Icons'
@@ -73,7 +73,6 @@ function Section({
 export default function Settings({
   theme,
   onTheme,
-  cal,
   gmail,
   onBack,
   onShowGuide,
@@ -83,7 +82,6 @@ export default function Settings({
   section?: string | null
   theme: ThemeMode
   onTheme: (m: ThemeMode) => void
-  cal: CalendarStatus
   gmail: GmailStatus
   onBack: () => void
   onShowGuide: () => void
@@ -92,13 +90,6 @@ export default function Settings({
   const [names, setNames] = useState('')
   const [namesSaved, setNamesSaved] = useState(false)
   const [mailOn, setMailOn] = useState(true)
-  // The company's built-in Google sign-in comes first; the private script is then an alternative.
-  const [signInBuild, setSignInBuild] = useState(false)
-  useEffect(() => {
-    void window.api
-      .invoke('google:api-status')
-      .then((r) => r.ok && setSignInBuild(r.data.defaultClient))
-  }, [])
   const [nudges, setNudges] = useState({
     enabled: true,
     toasts: true,
@@ -387,25 +378,9 @@ export default function Settings({
             <Section title="Google">
               <ConnectionPanel />
               <div className="mt-3" />
-              {signInBuild ? (
-                <>
-                  <GoogleSettings cal={cal} />
-                  <details className="mt-3 rounded-xl border border-line bg-surface p-3">
-                    <summary className="cursor-pointer text-sm font-medium">
-                      Advanced: use a private script instead of Google sign-in
-                    </summary>
-                    <div className="mt-3">
-                      <BridgeSetup />
-                    </div>
-                  </details>
-                </>
-              ) : (
-                <>
-                  <BridgeSetup />
-                  <div className="mt-3" />
-                  <GoogleSettings cal={cal} />
-                </>
-              )}
+              <BridgeSetup />
+              <div className="mt-3" />
+              <GoogleSettings />
             </Section>
 
             <Section title="Nudges and Notifications">

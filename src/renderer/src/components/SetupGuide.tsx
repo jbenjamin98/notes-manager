@@ -129,13 +129,7 @@ export default function SetupGuide({
   const [status, setStatus] = useState<LlmStatus | null>(null)
   const [celebrate, setCelebrate] = useState(0)
   const conn = useGoogleConnection()
-  // The organisation may ship a built-in Google sign-in; otherwise the private script is the way in.
-  const [oauthDefault, setOauthDefault] = useState(false)
-  const [oauthBusy, setOauthBusy] = useState(false)
   useEffect(() => {
-    void window.api
-      .invoke('google:api-status')
-      .then((r) => r.ok && setOauthDefault(r.data.defaultClient))
     void window.api.invoke('llm:status').then((r) => r.ok && setStatus(r.data))
     void window.api.invoke('settings:get').then((r) => {
       if (!r.ok) return
@@ -340,43 +334,13 @@ export default function SetupGuide({
               <div className="wiz-stagger">
                 <h2 className="text-center text-xl font-semibold">Connect Google</h2>
                 <p className="mt-2 text-sm text-muted">
-                  Brings in your calendar, emails you may owe a reply to, Meet notes and Chat, and
-                  pulls out what matters with a link back to the source. Read-only: it never sends
-                  email or edits your calendar.
+                  Brings in your calendar, emails you may owe a reply to, and Meet notes, and pulls
+                  out what matters with a link back to the source. Read-only: it never sends email
+                  or edits your calendar.
                 </p>
-                {oauthDefault && (
-                  <div className="mt-4 rounded-xl border border-line bg-surface p-3">
-                    <p className="text-sm font-medium">Sign In With Google</p>
-                    <p className="mt-1 text-xs text-muted">
-                      One click, then sign in as you normally would.
-                    </p>
-                    <button
-                      className={`${primary} mt-2`}
-                      disabled={oauthBusy}
-                      onClick={() => {
-                        setOauthBusy(true)
-                        void window.api
-                          .invoke('google:api-connect')
-                          .finally(() => setOauthBusy(false))
-                      }}
-                    >
-                      {oauthBusy ? 'Waiting for Sign-In…' : 'Sign In With Google'}
-                    </button>
-                    {oauthBusy && (
-                      <button
-                        className={`${btn} mt-2 ml-2`}
-                        onClick={() => void window.api.invoke('google:api-cancel')}
-                      >
-                        Cancel
-                      </button>
-                    )}
-                  </div>
-                )}
                 <div className="mt-4">
                   <p className="mb-1 text-xs font-medium text-muted">
-                    {oauthDefault
-                      ? 'Or use your own private script'
-                      : 'Set up your private script (about 5 minutes)'}
+                    Set up your private script (about 5 minutes)
                   </p>
                   <BridgeSetup />
                 </div>

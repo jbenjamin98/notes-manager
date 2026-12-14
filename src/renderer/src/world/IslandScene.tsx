@@ -11,12 +11,18 @@ import { goalOf, seeded, type Goal } from './helpers'
 import { ConstellationField } from './Constellation'
 import type { ConstellationState } from './constellationData'
 import type { Ground } from './ground'
-import { Aurora, Letters, TimelineDiorama } from './props'
+import { Aurora, Letters } from './props'
 import QuestBoard, { BOARD_LIFT } from './QuestBoard'
-import type { SceneId, WorldItem } from './types'
+import type { WorldItem } from './types'
 
 const BOARD_SCALE = 0.24
 const STARS_Y = 17
+
+/** A step from a prop toward the middle of the island, so the avatar does not walk into it. */
+const beside = ([x, z]: [number, number]): { x: number; z: number } => {
+  const k = Math.max(0, 1 - 1.5 / (Math.hypot(x, z) || 1))
+  return { x: x * k, z: z * k }
+}
 
 /** Named camera spots the page offers as buttons. */
 export type Views = Record<string, Goal>
@@ -31,7 +37,6 @@ export default function IslandScene({
   focus,
   setFocus,
   onViews,
-  onScene,
   onOpenLetter,
   onOpenMailbox,
   onOpenTask,
@@ -47,7 +52,6 @@ export default function IslandScene({
   focus: string
   setFocus: (f: string) => void
   onViews: (v: Views) => void
-  onScene: (s: SceneId) => void
   onOpenLetter: (id: string) => void
   onOpenMailbox: () => void
   onOpenTask: (id: string) => void
@@ -64,9 +68,8 @@ export default function IslandScene({
     const mail = at(-0.55, 0.3, 'mail')
     const tree = at(0.6, 0.0, 'tree')
     const board = at(0.05, -0.3, 'board')
-    const dio = at(0.5, 0.5, 'dio')
     const turn = Math.atan2(-board[0], -board[1])
-    return { mail, tree, board, dio, turn }
+    return { mail, tree, board, turn }
   }, [ground])
 
   // Where the camera can go: the buttons on the page read this.
@@ -81,10 +84,10 @@ export default function IslandScene({
     return {
       island: goalOf([0, 10, 22], [0, 7, 0]),
       board: {
-        pos: new Vector3(bx, by + 0.45, bz).addScaledVector(out, 4.3),
+        pos: new Vector3(bx, by + 0.2, bz).addScaledVector(out, 2.6),
         target: new Vector3(bx, by, bz)
       },
-      mailbox: goalOf([mx + 3.2, my + 2.6, mz + 5.2], [mx, my + 1.2, mz]),
+      mailbox: goalOf([mx + 3.2, my + 3, mz + 5.6], [mx, my + 1.9, mz]),
       stars: goalOf([0, STARS_Y + 2, 27], [0, STARS_Y, 0])
     }
   }, [ground, layout])
@@ -99,9 +102,9 @@ export default function IslandScene({
     () =>
       layout
         ? [
-            { x: layout.mail[0], z: layout.mail[1], poi: 'mailbox' },
+            { ...beside(layout.mail), poi: 'mailbox' },
             { x: layout.board[0], z: layout.board[1], poi: 'board' },
-            { x: layout.tree[0], z: layout.tree[1], poi: 'tree' }
+            { ...beside(layout.tree), poi: 'tree' }
           ]
         : [],
     [layout]
@@ -123,12 +126,12 @@ export default function IslandScene({
   const gy = (p: [number, number]): number => (ground ? ground.y(p[0], p[1]) : 0)
   return (
     <>
-      <CameraStart pos={[0, 10, 22]} target={[0, 7, 0]} min={3} max={70} maxPolar={Math.PI / 1.9} />
+      <CameraStart pos={[0, 10, 22]} target={[0, 7, 0]} min={2} max={70} maxPolar={Math.PI / 1.9} />
       <color attach="background" args={['#04050d']} />
       <fog attach="fog" args={['#04050d', 60, 150]} />
       <ambientLight intensity={0.55} color="#8aa0ff" />
       <directionalLight position={[8, 14, 9]} intensity={1.3} color="#d6dcff" />
-      <Aurora position={[0, 24, -70]} onClick={() => onScene('timeline')} />
+      <Aurora position={[0, 28, 0]} radius={104} height={44} />
       <ConstellationField state={stars} position={[0, STARS_Y, 0]} scale={1.35} />
       <Island onGround={setGround} />
       {ground && layout && (
@@ -163,10 +166,6 @@ export default function IslandScene({
             }}
             onMove={onMoveTask}
             onOpen={onOpenTask}
-          />
-          <TimelineDiorama
-            position={[layout.dio[0], gy(layout.dio), layout.dio[1]]}
-            onClick={() => onScene('timeline')}
           />
           <Agent
             ground={ground}

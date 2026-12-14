@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import ConfirmButton from './ConfirmButton'
-import type { CalendarStatus, GoogleStatus, Settings } from '@shared/contract'
+import type { Settings } from '@shared/contract'
 import { relativeTime, setAppTimezone } from '../format'
 import { useGoogleConnection } from '../hooks'
 
@@ -147,35 +147,21 @@ export function ConnectionPanel(): React.JSX.Element | null {
 
 const btn =
   'rounded-md border border-line bg-field px-3 py-1.5 text-sm font-medium hover:bg-hover disabled:opacity-50'
-/**
- * How this computer reaches Google. Colleagues sign in with the company's built-in Google sign-in
- * (nothing to create or paste); without it in this build, the private script is the way in.
- */
-export function GoogleSettings({ cal }: { cal: CalendarStatus }): React.JSX.Element {
+/** What the private script brings in. */
+export function GoogleSettings(): React.JSX.Element {
   const [cfg, setCfg] = useState<Settings['google']>({
-    method: 'script',
-    clientId: '',
     bridgeUrl: '',
     meetNotes: true,
     meetFullText: false,
-    readMailBodies: true,
-    chat: false
+    readMailBodies: true
   })
-  const [api, setApi] = useState<GoogleStatus | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
 
   useEffect(() => {
     let alive = true
     void window.api.invoke('settings:get').then((r) => alive && r.ok && setCfg(r.data.google))
-    void window.api.invoke('google:api-status').then((r) => alive && r.ok && setApi(r.data))
-    const offCal = window.api.on('calendar:changed', () => {
-      void window.api.invoke('google:api-status').then((r) => alive && r.ok && setApi(r.data))
-    })
     const offSettings = window.api.on('settings:changed', (s) => alive && setCfg(s.google))
     return () => {
       alive = false
-      offCal()
       offSettings()
     }
   }, [])
@@ -187,136 +173,36 @@ export function GoogleSettings({ cal }: { cal: CalendarStatus }): React.JSX.Elem
     if (r.ok) setCfg(r.data.google)
   }
 
-  const connectApi = async (): Promise<void> => {
-    setBusy(true)
-    setMsg({ ok: true, text: 'Finish signing in in your browser…' })
-    const r = await window.api.invoke('google:api-connect')
-    setBusy(false)
-    if (!r.ok) {
-      setMsg({ ok: false, text: r.error.message })
-      return
-    }
-    setApi(r.data)
-    setCfg((c) => ({ ...c, method: 'oauth' }))
-    setMsg({ ok: true, text: 'Signed in. Syncing your calendar and mail…' })
-  }
-
-  const disconnectApi = async (): Promise<void> => {
-    setBusy(true)
-    const r = await window.api.invoke('google:api-disconnect')
-    setBusy(false)
-    if (r.ok) {
-      setApi(r.data)
-      setCfg((c) => ({ ...c, method: r.data.method }))
-      setMsg({ ok: true, text: 'Signed out of Google sign-in. The private script still works.' })
-    } else setMsg({ ok: false, text: r.error.message })
-  }
-
-  const builtIn = !!api?.defaultClient
-  const activeScopes = api
-    ? (['calendar', 'gmail', 'meet', 'chat'] as const).filter((k) => api.scopes[k])
-    : []
-
-  const toggles = (
-    <div className="space-y-1.5 pt-1">
-      <label className="flex items-center gap-2 text-sm">
-        <input
-          type="checkbox"
-          checked={cfg.meetNotes}
-          onChange={(e) => void updateCfg({ meetNotes: e.target.checked })}
-          className="h-4 w-4 accent-[var(--accent)]"
-        />
-        Bring in Google Meet notes and transcripts
-      </label>
-      <label className="flex items-center gap-2 text-sm">
-        <input
-          type="checkbox"
-          checked={cfg.readMailBodies}
-          onChange={(e) => void updateCfg({ readMailBodies: e.target.checked })}
-          className="h-4 w-4 accent-[var(--accent)]"
-        />
-        Read recent email to find actions and decisions (the text is not kept)
-      </label>
-      <label className="flex items-center gap-2 text-sm">
-        <input
-          type="checkbox"
-          checked={cfg.meetFullText}
-          onChange={(e) => void updateCfg({ meetFullText: e.target.checked })}
-          className="h-4 w-4 accent-[var(--accent)]"
-        />
-        Copy the whole Gemini notes into the meeting note (otherwise key points and a link)
-      </label>
-    </div>
+  const toggle = (
+    key: 'meetNotes' | 'readMailBodies' | 'meetFullText',
+    label: string
+  ): React.JSX.Element => (
+    <label className="flex items-center gap-2 text-sm">
+      <input
+        type="checkbox"
+        checked={cfg[key]}
+        onChange={(e) => void updateCfg({ [key]: e.target.checked })}
+        className="h-4 w-4 accent-[var(--accent)]"
+      />
+      {label}
+    </label>
   )
 
-  if (!builtIn)
-    return (
-      <div className="space-y-3" data-testid="google-signin">
-        <p className="rounded-xl border border-line bg-surface px-3 py-2 text-xs text-muted">
-          This computer reads Google through your private script (above). Calendar refreshes about
-          every 5 minutes and mail about every 20.
-        </p>
-        {toggles}
-      </div>
-    )
-
   return (
-    <div className="space-y-3" data-testid="google-signin">
-      <div className="rounded-xl border border-line bg-surface p-3">
-        <p className="text-sm font-semibold">Sign In With Google</p>
-        <p className="mt-0.5 text-xs text-muted">
-          Your company’s Google sign-in is built in. Sign in once with your own account; it stays
-          signed in and also brings in Meet notes and Chat. Read-only.
-        </p>
-        <div className="mt-2.5 flex flex-wrap gap-2">
-          {api?.connected ? (
-            <>
-              <span className="flex items-center gap-1.5 rounded-md bg-ok/10 px-2.5 py-1.5 text-sm">
-                <span className="h-2 w-2 rounded-full bg-ok" />
-                Signed in{api.email ? ` as ${api.email}` : ''}
-              </span>
-              <button className={btn} disabled={busy} onClick={() => void connectApi()}>
-                Sign In Again
-              </button>
-              <button className={btn} disabled={busy} onClick={() => void disconnectApi()}>
-                Sign Out
-              </button>
-            </>
-          ) : (
-            <>
-              <button
-                className="btn-primary rounded-lg px-4 py-1.5 text-sm font-semibold disabled:opacity-60"
-                disabled={busy}
-                onClick={() => void connectApi()}
-              >
-                {busy ? 'Waiting for Sign-In…' : 'Sign In With Google'}
-              </button>
-              {busy && (
-                <button className={btn} onClick={() => void window.api.invoke('google:api-cancel')}>
-                  Cancel
-                </button>
-              )}
-            </>
-          )}
-        </div>
-        {msg && (
-          <p role="status" className={`mt-2 text-xs ${msg.ok ? 'text-muted' : 'text-danger'}`}>
-            {msg.text}
-          </p>
+    <div className="space-y-3" data-testid="google-options">
+      <div className="space-y-1.5 pt-1">
+        {toggle('meetNotes', 'Bring in Google Meet notes and transcripts')}
+        {toggle(
+          'readMailBodies',
+          'Read recent email to find actions and decisions (the text is not kept)'
         )}
-        {api?.lastError && !msg && <p className="mt-2 text-xs text-danger">{api.lastError}</p>}
+        {toggle(
+          'meetFullText',
+          'Copy the whole Gemini notes into the meeting note (otherwise key points and a link)'
+        )}
       </div>
-      {api?.connected && (
-        <p className="text-xs text-muted">
-          {cal.lastSyncAt && `Last synced ${relativeTime(cal.lastSyncAt)}. `}
-          Reading: {activeScopes.length ? activeScopes.join(', ') : 'calendar and mail'} · Meet
-          files: {api.meet.files} · Chat messages: {api.chat.messages}
-        </p>
-      )}
-      {toggles}
       <p className="text-xs text-muted">
-        Calendar refreshes about every 5 minutes and mail about every 20. Changing Meet notes takes
-        effect the next time you sign in.
+        Calendar refreshes about every 5 minutes and mail about every 20.
       </p>
     </div>
   )

@@ -4,7 +4,7 @@
  * What it does: when Note Manager asks (using your signed-in Google session), it returns your
  * calendar events, email metadata (subjects, senders, times, labels), the text of the few email
  * threads Note Manager asks about (to find actions and decisions; Note Manager keeps only those
- * points, not the messages), Meet / Gemini meeting-notes documents, and Chat notifications.
+ * points, not the messages), and Meet / Gemini meeting-notes documents.
  * It changes nothing.
  *
  * Setup (3 minutes, once): create a new Apps Script project, paste this file, turn on the
@@ -12,7 +12,7 @@
  * Execute as: Me, Who has access: Only myself. Note Manager walks you through it.
  */
 
-var BRIDGE_VERSION = 8
+var BRIDGE_VERSION = 9
 var CONTRACT = 1
 // Replaced by Note Manager when you press "Copy script". Requests without it are refused.
 var TOKEN = '__NOTE_MANAGER_TOKEN__'
@@ -48,9 +48,6 @@ function doGet(e) {
       },
       meet: function () {
         return meet(env, p)
-      },
-      chat: function () {
-        return chat(env, p)
       },
       mailBodies: function () {
         return mailBodies(env, p)
@@ -250,12 +247,6 @@ function realEnv() {
         out.push({ id: f.getId(), name: f.getName(), created: f.getDateCreated().toISOString() })
       }
       return out
-    },
-    chatSheetRows: function () {
-      var it = DriveApp.getFilesByName('Note Manager Chat Log')
-      if (!it.hasNext()) return null
-      var sheet = SpreadsheetApp.open(it.next()).getSheets()[0]
-      return sheet.getDataRange().getValues()
     }
   }
 }
@@ -525,98 +516,6 @@ function meet(env, p) {
   return { files: files }
 }
 
-/**
- * Chat WITHOUT the Chat API (which needs a Cloud project): Chat's own email notifications
- * (missed direct messages and mentions) read from Gmail, plus an optional sheet that a Google
- * Workspace Flow fills ("Note Manager Chat Log": time, space, sender, text, mentioned). Partial by nature.
- */
-function chat(env, p) {
-  var days = Number(p.days || 7)
-  var msgs = []
-  var l = env.gmailThreadIds(
-    'from:(chat-noreply@google.com OR noreply-chat@google.com) newer_than:' + days + 'd',
-    100,
-    null
-  )
-  env.gmailThreads(l.ids).forEach(function (t) {
-    if (!t || !t.messages) return
-    t.messages.forEach(function (m) {
-      var subject = header(m, 'Subject')
-      var from = parseAddress(header(m, 'From'))
-      var parsed = parseChatNotification(subject, from.name, m.snippet || '')
-      msgs.push({
-        id: 'gmail:' + m.id,
-        space: parsed.dm ? 'dm:' + parsed.sender : parsed.space,
-        spaceType: parsed.dm ? 'dm' : 'space',
-        sender: parsed.sender,
-        text: parsed.text,
-        createdAt: new Date(Number(m.internalDate)).toISOString(),
-        mentionsMe: parsed.mentioned,
-        fromMe: false,
-        thread: t.id
-      })
-    })
-  })
-  var rows = env.chatSheetRows()
-  if (rows && rows.length > 1) {
-    var cutoff = env.now().getTime() - days * 86400000
-    for (var i = 1; i < rows.length; i++) {
-      var r = rows[i]
-      var when = new Date(r[0]).getTime()
-      if (!when || when < cutoff) continue
-      msgs.push({
-        id: 'sheet:' + when + ':' + i,
-        space: /direct|dm/i.test(String(r[1]))
-          ? 'dm:' + String(r[2] || 'Someone')
-          : String(r[1] || 'Chat'),
-        spaceType: /direct|dm/i.test(String(r[1])) ? 'dm' : 'space',
-        sender: String(r[2] || 'Someone'),
-        text: String(r[3] || '').slice(0, 300),
-        createdAt: new Date(when).toISOString(),
-        mentionsMe: /^(y|yes|true|1)/i.test(String(r[4] || '')),
-        fromMe: false,
-        thread: null
-      })
-    }
-  }
-  return { messages: msgs, coverage: 'partial' }
-}
-
-/** Chat notification subjects look like "Alex Kim: hello" (DM) or "Alex Kim mentioned you in Project X". Tolerant on purpose. */
-function parseChatNotification(subject, fromName, snippet) {
-  var s = String(subject || '')
-  var mention = /mentioned you/i.test(s) || /mentioned you/i.test(snippet)
-  var m = /^(.+?) mentioned you in (.+)$/i.exec(s)
-  if (m)
-    return {
-      sender: m[1].trim(),
-      space: m[2].trim(),
-      dm: false,
-      mentioned: true,
-      text: snippet.slice(0, 300)
-    }
-  m = /^(?:New message from |Message from )?(.+?)(?: in (.+?))?:\s*(.*)$/i.exec(s)
-  if (m)
-    return {
-      sender: m[1].trim(),
-      space: m[2] ? m[2].trim() : 'Direct message',
-      dm: !m[2],
-      mentioned: mention,
-      text: (m[3] || snippet).slice(0, 300)
-    }
-  var who =
-    String(fromName || '')
-      .replace(/\s*\(Google Chat\)\s*$/i, '')
-      .trim() || 'Someone'
-  return {
-    sender: who,
-    space: 'Chat',
-    dm: false,
-    mentioned: mention,
-    text: (s + ' ' + snippet).trim().slice(0, 300)
-  }
-}
-
 /** The readable text of a message: the plain part, else the HTML part with tags removed. */
 function messageText(env, payload) {
   var plain = []
@@ -707,9 +606,6 @@ function snapshot(env, p) {
       }),
       meet: safe(function () {
         return meet(env, p)
-      }),
-      chat: safe(function () {
-        return chat(env, p)
       })
     }
   }
@@ -733,10 +629,6 @@ function selfTest(env) {
       meet: safe(function () {
         var r = meet(env, {})
         return { files: r.files.length }
-      }),
-      chat: safe(function () {
-        var r = chat(env, { days: 1 })
-        return { messages: r.messages.length }
       })
     }
   }

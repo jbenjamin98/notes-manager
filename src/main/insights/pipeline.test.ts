@@ -1,11 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { openDb } from '../db'
-import { ingestChat } from '../chat/ingest'
 import type { JsonGenerator } from '../assistant/assistant'
 import type { Candidate } from './types'
 import {
   type PipelineDeps,
-  insightsFromChat,
   insightsFromEmail,
   insightsFromMeeting,
   mergeCandidates
@@ -13,8 +11,6 @@ import {
 import { getInsight, insightsFor, listInsights, setStatus } from './store'
 
 const NOW = new Date('2026-11-14T15:00:00Z')
-const ago = (h: number): string =>
-  new Date(NOW.getTime() - h * 3_600_000).toISOString().replace('T', ' ').slice(0, 19)
 const deps = (db: ReturnType<typeof openDb>, llm: JsonGenerator | null = null): PipelineDeps => ({
   db,
   llm,
@@ -23,31 +19,6 @@ const deps = (db: ReturnType<typeof openDb>, llm: JsonGenerator | null = null): 
 })
 
 describe('insight pipeline', () => {
-  it('chat: finds an ask, keeps the source, and does not read an unchanged conversation twice', async () => {
-    const db = openDb(':memory:')
-    ingestChat(db, [
-      {
-        id: '1',
-        space: 'dm:Priya',
-        spaceName: 'Direct message',
-        spaceType: 'dm',
-        sender: 'Priya',
-        senderId: 'u',
-        text: 'Can you send me the budget numbers by Friday?',
-        createdAt: ago(5),
-        thread: null,
-        mentionsMe: false,
-        fromMe: false
-      }
-    ])
-    expect(await insightsFromChat(deps(db))).toBe(1)
-    const [i] = listInsights(db)
-    expect(i).toMatchObject({ kind: 'ask', owner: 'Me', sourceType: 'chat' })
-    expect(i.sourceLabel).toMatch(/^Chat · Priya · /)
-    expect(i.sourceRef.space).toBe('dm:Priya')
-    expect(await insightsFromChat(deps(db))).toBe(0) // same text: nothing re-read
-  })
-
   it('meeting notes: decisions, actions and the person facts link to known names', async () => {
     const db = openDb(':memory:')
     db.prepare(

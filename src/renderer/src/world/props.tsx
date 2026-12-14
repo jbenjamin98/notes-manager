@@ -1,87 +1,12 @@
-import { useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame } from '@react-three/fiber'
-import { Html } from '@react-three/drei'
-import { AdditiveBlending, CatmullRomCurve3, DoubleSide, Vector3, type Group } from 'three'
+import { Billboard, Html } from '@react-three/drei'
+import { AdditiveBlending, CanvasTexture, DoubleSide, SRGBColorSpace, type Group } from 'three'
 import { LOOK } from './look'
 import type { WorldItem } from './types'
 
-const hover = {
-  onPointerOver: () => (document.body.style.cursor = 'pointer'),
-  onPointerOut: () => (document.body.style.cursor = '')
-}
-
-function Tag({ text, y }: { text: string; y: number }): React.JSX.Element {
-  return (
-    <Html position={[0, y, 0]} center zIndexRange={[0, 0]}>
-      <span className="pointer-events-none rounded-full bg-black/55 px-2 py-0.5 text-[11px] font-semibold tracking-wide whitespace-nowrap text-white/90">
-        {text}
-      </span>
-    </Html>
-  )
-}
-
-/** A little plinth with a glowing path on it: the way into the timeline. */
-export function TimelineDiorama({
-  position,
-  onClick
-}: {
-  position: [number, number, number]
-  onClick: () => void
-}): React.JSX.Element {
-  const curve = useMemo(
-    () =>
-      new CatmullRomCurve3([
-        new Vector3(-0.8, 0.5, 0.2),
-        new Vector3(-0.3, 0.52, -0.25),
-        new Vector3(0.2, 0.5, 0.25),
-        new Vector3(0.8, 0.54, -0.15)
-      ]),
-    []
-  )
-  const orbs = useRef<Group>(null)
-  useFrame(({ clock }) => {
-    const g = orbs.current
-    if (!g) return
-    g.children.forEach((c, i) => {
-      const p = curve.getPoint(((clock.elapsedTime * 0.12 + i / 3) % 1) as number)
-      c.position.set(p.x, p.y + 0.14, p.z)
-    })
-  })
-  return (
-    <group
-      position={position}
-      onClick={(e) => {
-        e.stopPropagation()
-        onClick()
-      }}
-      {...hover}
-    >
-      <mesh position={[0, 0.2, 0]}>
-        <cylinderGeometry args={[1.1, 1.2, 0.4, 28]} />
-        <meshStandardMaterial color="#2a3158" roughness={0.6} metalness={0.3} />
-      </mesh>
-      <mesh>
-        <tubeGeometry args={[curve, 40, 0.07, 8, false]} />
-        <meshStandardMaterial
-          color="#5ef0c0"
-          emissive="#5ef0c0"
-          emissiveIntensity={2}
-          toneMapped={false}
-        />
-      </mesh>
-      <group ref={orbs}>
-        {['#ffd166', '#c792ff', '#6ec6ff'].map((c) => (
-          <mesh key={c}>
-            <sphereGeometry args={[0.09, 10, 10]} />
-            <meshBasicMaterial color={c} toneMapped={false} />
-          </mesh>
-        ))}
-      </group>
-      <Tag text="Timeline" y={1.5} />
-    </group>
-  )
-}
-
+// Drawn on an open cylinder around the viewer, so there is no edge to turn past. Every wave uses a
+// whole number of cycles around the ring, which keeps the join invisible.
 const AURORA_VERT = /* glsl */ `
 varying vec2 vUv;
 uniform float uTime;
@@ -89,62 +14,55 @@ uniform float uPhase;
 void main() {
   vUv = uv;
   vec3 p = position;
-  float k = uv.x * 6.2831;
-  // The whole curtain sways in depth, and its lower hem ripples.
-  p.z += sin(k * 1.3 + uTime * 0.18 + uPhase) * 9.0 + sin(k * 3.7 - uTime * 0.31 + uPhase * 2.0) * 3.0;
-  p.y += (1.0 - uv.y) * (sin(k * 5.0 + uTime * 0.45 + uPhase) * 2.2 + sin(k * 11.0 - uTime * 0.7) * 0.8);
-  p.x += sin(uv.y * 3.0 + uTime * 0.2 + uPhase) * 2.0;
+  float a = uv.x * 6.2831853;
+  // The curtain sways in and out, and its lower hem ripples.
+  float sway = sin(a * 4.0 + uTime * 0.18 + uPhase) * 8.0 + sin(a * 11.0 - uTime * 0.31 + uPhase * 2.0) * 3.0;
+  p.xz *= 1.0 + sway / length(p.xz);
+  p.y += (1.0 - uv.y) * (sin(a * 17.0 + uTime * 0.45 + uPhase) * 2.4 + sin(a * 37.0 - uTime * 0.7) * 0.9);
   gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
 }`
 const AURORA_FRAG = /* glsl */ `
 varying vec2 vUv;
 uniform float uTime;
 uniform float uPhase;
-uniform float uHot;
 void main() {
-  float x = vUv.x;
+  float a0 = vUv.x * 6.2831853;
   // Vertical rays that drift sideways and swell and fade like real curtains.
-  float r1 = 0.5 + 0.5 * sin(x * 140.0 + sin(x * 17.0 + uTime * 0.35 + uPhase) * 4.0 + uTime * 0.6);
-  float r2 = 0.5 + 0.5 * sin(x * 63.0 - uTime * 0.45 + sin(x * 9.0 + uPhase) * 3.0);
-  float r3 = 0.5 + 0.5 * sin(x * 21.0 + uTime * 0.2 + uPhase * 3.0);
-  float rays = pow(r1, 1.6) * 0.55 + r2 * 0.3 + 0.15;
-  float swell = 0.55 + 0.45 * sin(x * 6.0 + uTime * 0.25 + uPhase * 2.0) * r3;
+  float r1 = 0.5 + 0.5 * sin(a0 * 75.0 + sin(a0 * 9.0 + uTime * 0.35 + uPhase) * 4.0 + uTime * 0.6);
+  float r2 = 0.5 + 0.5 * sin(a0 * 34.0 - uTime * 0.45 + sin(a0 * 5.0 + uPhase) * 3.0);
+  float r3 = 0.5 + 0.5 * sin(a0 * 11.0 + uTime * 0.2 + uPhase * 3.0);
+  float rays = pow(max(r1, 0.0), 1.6) * 0.55 + r2 * 0.3 + 0.15;
+  float swell = 0.55 + 0.45 * sin(a0 * 3.0 + uTime * 0.25 + uPhase * 2.0) * r3;
   // Brightest at the hem, thinning upward.
   float hem = smoothstep(0.0, 0.07, vUv.y);
-  float up = pow(1.0 - vUv.y, 1.9);
+  float up = pow(max(1.0 - vUv.y, 0.0), 1.9);
   float a = hem * up * rays * swell;
   vec3 low = vec3(0.12, 1.0, 0.55);
   vec3 mid = vec3(0.20, 0.85, 0.85);
   vec3 high = vec3(0.70, 0.32, 0.95);
   vec3 col = mix(mix(low, mid, smoothstep(0.0, 0.35, vUv.y)), high, smoothstep(0.35, 1.0, vUv.y));
   col += vec3(0.5, 0.25, 0.1) * smoothstep(0.0, 0.04, 0.04 - vUv.y) * 0.4;
-  gl_FragColor = vec4(col * (1.1 + uHot * 0.7), a * (0.85 + uHot * 0.4));
+  gl_FragColor = vec4(col * 1.1, a * 0.85);
 }`
 
 function Curtain({
-  width,
+  radius,
   height,
   phase,
-  position,
-  hot
+  y
 }: {
-  width: number
+  radius: number
   height: number
   phase: number
-  position: [number, number, number]
-  hot: React.RefObject<number>
+  y: number
 }): React.JSX.Element {
-  const uniforms = useMemo(
-    () => ({ uTime: { value: 0 }, uPhase: { value: phase }, uHot: { value: 0 } }),
-    [phase]
-  )
+  const uniforms = useMemo(() => ({ uTime: { value: 0 }, uPhase: { value: phase } }), [phase])
   useFrame(({ clock }) => {
     uniforms.uTime.value = clock.elapsedTime
-    uniforms.uHot.value += ((hot.current ?? 0) - uniforms.uHot.value) * 0.1
   })
   return (
-    <mesh position={position} renderOrder={-1}>
-      <planeGeometry args={[width, height, 220, 24]} />
+    <mesh position={[0, y, 0]} rotation={[0, phase, 0]} renderOrder={-1} frustumCulled={false}>
+      <cylinderGeometry args={[radius, radius, height, 720, 24, true]} />
       <shaderMaterial
         vertexShader={AURORA_VERT}
         fragmentShader={AURORA_FRAG}
@@ -159,74 +77,135 @@ function Curtain({
   )
 }
 
-/** A real aurora: three layered curtains of light, rippling at the hem, rayed and slowly drifting. Click to open the timeline. */
+/** A real aurora: three layered curtains of light all around, rippling at the hem and slowly drifting. */
 export function Aurora({
   position,
-  width = 150,
-  height = 34,
-  onClick
+  radius,
+  height
 }: {
   position: [number, number, number]
-  width?: number
-  height?: number
-  onClick?: () => void
+  radius: number
+  height: number
 }): React.JSX.Element {
-  const hot = useRef(0)
+  return (
+    <group position={position}>
+      <Curtain radius={radius} height={height} phase={0} y={0} />
+      <Curtain radius={radius - 9} height={height * 0.8} phase={2.1} y={-1} />
+      <Curtain radius={radius - 17} height={height * 0.7} phase={4.3} y={-2} />
+    </group>
+  )
+}
+
+const SHOWN = 5
+
+/** An envelope with a wax seal in the colour of what it is about. */
+function envelopeTexture(color: string, urgent: boolean): CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = 256
+  c.height = 176
+  const g = c.getContext('2d')!
+  // Paper kept below the bloom threshold, so it does not glare.
+  g.beginPath()
+  g.roundRect(6, 6, 244, 164, 14)
+  g.fillStyle = '#d8ccae'
+  g.fill()
+  g.lineWidth = 4
+  g.strokeStyle = '#8d7a52'
+  g.stroke()
+  g.beginPath()
+  g.moveTo(10, 164)
+  g.lineTo(104, 92)
+  g.moveTo(246, 164)
+  g.lineTo(152, 92)
+  g.stroke()
+  g.beginPath()
+  g.moveTo(10, 14)
+  g.lineTo(128, 108)
+  g.lineTo(246, 14)
+  g.closePath()
+  g.fillStyle = '#c9ba95'
+  g.fill()
+  g.stroke()
+  g.beginPath()
+  g.arc(128, 100, 27, 0, Math.PI * 2)
+  g.fillStyle = color
+  g.fill()
+  g.lineWidth = 5
+  g.strokeStyle = 'rgba(0,0,0,0.3)'
+  g.stroke()
+  if (urgent) {
+    g.fillStyle = '#20130a'
+    g.font = '800 38px system-ui, sans-serif'
+    g.textAlign = 'center'
+    g.textBaseline = 'middle'
+    g.fillText('!', 128, 102)
+  }
+  const tex = new CanvasTexture(c)
+  tex.colorSpace = SRGBColorSpace
+  tex.anisotropy = 4
+  return tex
+}
+
+function Envelope({
+  item,
+  at,
+  index,
+  onOpen
+}: {
+  item: WorldItem
+  at: [number, number]
+  index: number
+  onOpen: (id: string) => void
+}): React.JSX.Element {
+  const g = useRef<Group>(null)
+  const [over, setOver] = useState(false)
+  const tex = useMemo(
+    () => envelopeTexture(LOOK[item.kind].color, item.urgent),
+    [item.kind, item.urgent]
+  )
+  useEffect(() => () => tex.dispose(), [tex])
+  useFrame(({ clock }) => {
+    if (g.current) g.current.position.y = at[1] + Math.sin(clock.elapsedTime * 1.2 + index) * 0.06
+  })
   return (
     <group
-      position={position}
-      onClick={
-        onClick
-          ? (e) => {
-              e.stopPropagation()
-              onClick()
-            }
-          : undefined
-      }
-      onPointerOver={
-        onClick
-          ? () => {
-              document.body.style.cursor = 'pointer'
-              hot.current = 1
-            }
-          : undefined
-      }
-      onPointerOut={
-        onClick
-          ? () => {
-              document.body.style.cursor = ''
-              hot.current = 0
-            }
-          : undefined
-      }
+      ref={g}
+      position={[at[0], at[1], 0]}
+      rotation={[0, 0, -at[0] * 0.09]}
+      scale={over ? 1.18 : 1}
+      onClick={(e) => {
+        e.stopPropagation()
+        onOpen(item.id)
+      }}
+      onPointerOver={(e) => {
+        e.stopPropagation()
+        setOver(true)
+        document.body.style.cursor = 'pointer'
+      }}
+      onPointerOut={() => {
+        setOver(false)
+        document.body.style.cursor = ''
+      }}
     >
-      <Curtain width={width} height={height} phase={0} position={[0, 0, 0]} hot={hot} />
-      <Curtain
-        width={width * 0.8}
-        height={height * 0.8}
-        phase={2.1}
-        position={[6, -1, 14]}
-        hot={hot}
-      />
-      <Curtain
-        width={width * 0.65}
-        height={height * 0.7}
-        phase={4.3}
-        position={[-8, -2, 28]}
-        hot={hot}
-      />
-      {onClick && (
-        <Html position={[0, height * 0.35, 0]} center zIndexRange={[0, 0]}>
-          <span className="pointer-events-none rounded-full bg-black/45 px-2 py-0.5 text-[11px] font-semibold tracking-wide whitespace-nowrap text-emerald-200">
-            ✦ Timeline
-          </span>
+      <mesh>
+        <planeGeometry args={[0.6, 0.41]} />
+        <meshBasicMaterial map={tex} transparent toneMapped={false} />
+      </mesh>
+      {over && (
+        <Html position={[0, 0.42, 0]} center zIndexRange={[5, 5]}>
+          <div className="pointer-events-none w-52 rounded-xl border border-white/20 bg-black/85 px-2.5 py-1.5 text-[11px] leading-snug text-white shadow-xl">
+            <span className="block font-semibold" style={{ color: LOOK[item.kind].color }}>
+              {LOOK[item.kind].label}
+            </span>
+            <span className="line-clamp-3">{item.text}</span>
+          </div>
         </Html>
       )}
     </group>
   )
 }
 
-/** The Action Center's items as letters drifting around the mailbox; click one to read it. */
+/** The Action Center's items as letters fanned out above the mailbox; click one to read it. */
 export function Letters({
   items,
   center,
@@ -236,58 +215,29 @@ export function Letters({
   center: [number, number, number]
   onOpen: (id: string) => void
 }): React.JSX.Element {
-  const g = useRef<Group>(null)
-  const shown = items.slice(0, 10)
-  useFrame(({ clock }) => {
-    const grp = g.current
-    if (!grp) return
-    const t = clock.elapsedTime
-    grp.children.forEach((c, i) => {
-      const a = t * 0.25 + (i / Math.max(1, shown.length)) * Math.PI * 2
-      c.position.set(
-        Math.cos(a) * 1.7,
-        1.6 + Math.sin(t * 1.3 + i) * 0.12 + (i % 3) * 0.28,
-        Math.sin(a) * 1.7
-      )
-      c.rotation.set(0.2, -a, Math.sin(t + i) * 0.15)
-    })
-  })
+  const shown = items.slice(0, SHOWN)
+  const mid = (shown.length - 1) / 2
   return (
-    <group ref={g} position={center}>
-      {shown.map((it) => (
-        <group
-          key={it.id}
-          onClick={(e) => {
-            e.stopPropagation()
-            onOpen(it.id)
-          }}
-          {...hover}
-        >
-          <mesh>
-            <boxGeometry args={[0.62, 0.04, 0.42]} />
-            <meshStandardMaterial
-              color="#f7f1e0"
-              emissive="#f7f1e0"
-              emissiveIntensity={0.5}
-              toneMapped={false}
-            />
-          </mesh>
-          {/* the flap, and a seal in the colour of what it is about */}
-          <mesh position={[0, 0.025, -0.08]} rotation={[-Math.PI / 2, 0, 0]}>
-            <coneGeometry args={[0.31, 0.2, 3]} />
-            <meshStandardMaterial color="#e5dcc3" />
-          </mesh>
-          <mesh position={[0, 0.05, 0.02]}>
-            <sphereGeometry args={[0.07, 10, 10]} />
-            <meshStandardMaterial
-              color={LOOK[it.kind].color}
-              emissive={LOOK[it.kind].color}
-              emissiveIntensity={it.urgent ? 3 : 1.6}
-              toneMapped={false}
-            />
-          </mesh>
-        </group>
-      ))}
+    <group position={center}>
+      {/* turns as a whole to face you, so the fan never collapses edge-on */}
+      <Billboard position={[0, 3.15, 0]}>
+        {shown.map((it, i) => (
+          <Envelope
+            key={it.id}
+            item={it}
+            index={i}
+            at={[(i - mid) * 0.68, -((i - mid) ** 2) * 0.07]}
+            onOpen={onOpen}
+          />
+        ))}
+        {items.length > shown.length && (
+          <Html position={[(mid + 1) * 0.68, -0.3, 0]} center zIndexRange={[0, 0]}>
+            <span className="pointer-events-none rounded-full bg-black/60 px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap text-white/90">
+              +{items.length - shown.length}
+            </span>
+          </Html>
+        )}
+      </Billboard>
     </group>
   )
 }

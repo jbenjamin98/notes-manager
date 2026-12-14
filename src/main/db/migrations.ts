@@ -561,5 +561,19 @@ CREATE TABLE entity_relations (
   PRIMARY KEY (a, b)
 );
 `
+  },
+  {
+    version: 21,
+    name: 'remove-google-chat',
+    sql: `
+-- Google Chat was removed from the app: drop what it had stored.
+DELETE FROM nudges WHERE rule = 'chat';
+DELETE FROM insights WHERE source_type = 'chat';
+DROP TABLE chat_messages;
+DROP TABLE chat_spaces;
+DROP TABLE chat_feedback;
+DROP TABLE chat_weights;
+DELETE FROM kv WHERE key = 'chat.lastAt';
+`
   }
 ]

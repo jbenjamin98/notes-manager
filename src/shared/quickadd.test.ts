@@ -101,3 +101,11 @@ describe('quick-add parsing', () => {
     ).toBe('- [ ] Mine | @Me') // an explicit @Me is kept
   })
 })
+
+describe('a sentence typed as a task', () => {
+  it('leaves no stray full stop when the date is taken out', () => {
+    const now = new Date(2026, 10, 13, 9, 0)
+    expect(parseQuickAdd('Call Priya tomorrow.', now).description).toBe('Call Priya')
+    expect(parseQuickAdd('Send the deck by Friday.', now).description).toBe('Send the deck')
+  })
+})
