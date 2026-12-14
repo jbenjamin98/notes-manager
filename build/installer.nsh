@@ -20,6 +20,32 @@
   DetailPrint "Lighting the first star. Welcome."
 !macroend
 
+; Uninstalling asks what to do with the data; keeping it is the default. Upgrades (isUpdated) and
+; silent uninstalls never ask and never remove anything.
 !macro customUnInstall
-  DetailPrint "Your notes stay where you put them. Only the app is leaving."
+  ${ifNot} ${isUpdated}
+  ${andIfNot} ${Silent}
+    InitPluginsDir
+    File "/oname=$PLUGINSDIR\uninstall-data.ps1" "${BUILD_RESOURCES_DIR}\uninstall-data.ps1"
+    StrCpy $R8 '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\uninstall-data.ps1"'
+    nsExec::ExecToStack '$R8 -PrintVault'
+    Pop $R0
+    Pop $R7
+    StrCpy $R9 ""
+
+    MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Also delete your settings, saved sign-ins, AI key and search index?$\r$\n$\r$\nChoose No to keep them for the next install." /SD IDNO IDNO +2
+    StrCpy $R9 "-AppData"
+
+    MessageBox MB_YESNO|MB_ICONEXCLAMATION|MB_DEFBUTTON2 "Also remove your notes?$\r$\n$\r$\nThe notes, inbox, attachments and system folders in:$\r$\n$R7$\r$\nwill be moved to the Recycle Bin.$\r$\n$\r$\nChoose No to keep your notes." /SD IDNO IDNO +2
+    StrCpy $R9 "$R9 -Notes"
+
+    ${if} $R9 != ""
+      nsExec::ExecToLog '$R8 $R9'
+      Pop $R0
+      ${if} $R0 != 0
+        MessageBox MB_OK|MB_ICONEXCLAMATION "Some data could not be removed. Your notes folder is:$\r$\n$R7$\r$\nSettings are in:$\r$\n$APPDATA\notes-manager" /SD IDOK
+      ${endIf}
+    ${endIf}
+  ${endIf}
+  DetailPrint "Only what you asked for is leaving."
 !macroend
