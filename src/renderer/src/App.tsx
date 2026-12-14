@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore
+} from 'react'
 import { navSet, navReset, navRestore, navSnapshot, subscribeNav } from './nav'
 import { ArrowLeftIcon } from './components/Icons'
 import Sidebar, { type Tab } from './components/Sidebar'
@@ -7,6 +15,9 @@ import Settings from './components/Settings'
 import type { TaskPatch } from './components/TaskDetail'
 import TasksDashboard from './components/TasksDashboard'
 import ActionsPage from './components/ActionsPage'
+
+// The 3D world (three.js) is its own chunk: nothing of it loads until you open it from the menu.
+const WorldApp = lazy(() => import('./world/WorldApp'))
 import EntityView from './components/EntityView'
 import InsightsView from './components/InsightsView'
 import NudgesView from './components/NudgesView'
@@ -154,6 +165,7 @@ function App(): React.JSX.Element {
   const [toast, setToast] = useState<ToastData | null>(null)
   const [copilot, setCopilot] = useState(false)
   const [palette, setPalette] = useState(false)
+  const [worldOpen, setWorldOpen] = useState(false)
   const [guide, setGuide] = useState(false)
   const [shortcuts, setShortcuts] = useState(false)
   const [confetti, setConfetti] = useState(0)
@@ -874,6 +886,7 @@ function App(): React.JSX.Element {
           settingsOpen={settingsOpen}
           copilotOpen={copilot}
           assistantUnread={assistantUnread}
+          onWorld={() => setWorldOpen(true)}
           onLibrary={() => {
             setView('library')
             setSettingsOpen(false)
@@ -1023,10 +1036,6 @@ function App(): React.JSX.Element {
               gmail={gmail}
               onConnect={connect}
               onSync={sync}
-              tasks={tasks}
-              onUpdateTask={(id, patch) => void updateTask(id, patch)}
-              onOpenNote={open}
-              onOpenEntity={openEntity}
             />
           ) : view === 'tasks' ? (
             <TasksDashboard
@@ -1141,6 +1150,25 @@ function App(): React.JSX.Element {
           onSave={saveEntity}
           onRemove={editor.originalName !== undefined ? removeEntity : undefined}
         />
+      )}
+      {worldOpen && (
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-[45] grid place-items-center bg-[#05060f] text-sm text-white/70">
+              Loading the world…
+            </div>
+          }
+        >
+          <WorldApp
+            notes={notes}
+            tasks={tasks}
+            onUpdateTask={(id, patch) => void updateTask(id, patch)}
+            onOpenNote={open}
+            onOpenEntity={openEntity}
+            onFlash={flash}
+            onBack={() => setWorldOpen(false)}
+          />
+        </Suspense>
       )}
       <Toast toast={toast} onDismiss={dismissToast} />
     </div>

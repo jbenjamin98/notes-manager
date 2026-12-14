@@ -68,6 +68,8 @@ interface Props {
   onFixAi: () => void
   settingsOpen: boolean
   onLibrary: () => void
+  /** Open the full-window 3D world. */
+  onWorld: () => void
   copilotOpen: boolean
   assistantUnread: number
   onCopilot: () => void
@@ -506,6 +508,27 @@ export default function Sidebar(props: Props): React.JSX.Element {
             className={syncing ? 'spin shrink-0' : 'shrink-0 text-muted'}
           />
           <span className={`truncate ${statusTone}`}>{status}</span>
+        </button>
+        <button
+          onClick={props.onWorld}
+          aria-label="3D World"
+          title="3D World: island, library and timeline"
+          data-testid="nav-world"
+          className="rounded-md p-2 text-muted hover:bg-hover hover:text-fg"
+        >
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M12 3 4 7.5v9L12 21l8-4.5v-9L12 3Z" />
+            <path d="M4 7.5 12 12l8-4.5M12 12v9" />
+          </svg>
         </button>
         <button
           onClick={props.onCopilot}

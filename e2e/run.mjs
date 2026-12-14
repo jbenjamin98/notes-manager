@@ -1470,27 +1470,32 @@ try {
     )
   )
   await main.shot('07b-facts.png')
-  // The 3D view is a lazy toggle: it draws a canvas, then the list comes back.
-  await main.ev(`document.querySelector('[data-testid=ac-view-3d]')?.click()`)
+  // The 3D world is a menu item: full window, back button, island / library / timeline.
+  check(
+    'the Action Center has no 3D toggle any more',
+    await main.ev(`!document.querySelector('[data-testid=ac-view-3d]')`)
+  )
+  await main.ev(`document.querySelector('[data-testid=nav-world]')?.click()`)
   for (
     let i = 0;
-    i < 40 && !(await main.ev(`!!document.querySelector('[data-testid=world-view] canvas')`));
+    i < 60 && !(await main.ev(`!!document.querySelector('[data-testid=world-app] canvas')`));
     i++
   )
     await sleep(250)
   check(
-    '3D view opens with a canvas',
-    await main.ev(`!!document.querySelector('[data-testid=world-view] canvas')`)
+    'the 3D world opens full window from the menu',
+    await main.ev(
+      `(()=>{const w=document.querySelector('[data-testid=world-app]');if(!w||!w.querySelector('canvas'))return false;const r=w.getBoundingClientRect();return r.width>=innerWidth-2&&r.height>=innerHeight-2})()`
+    )
   )
-  await sleep(2500)
+  await sleep(3000)
   await main.shot('07c-world.png')
-  // The scene picker switches to the glass task board.
-  // Mailbox capture: text dropped on the world opens the slot; sending files it and closes it.
+  // Mailbox: text dropped on the world opens the slot; sending files it and closes it.
   await main.ev(`(() => {
     const dt = new DataTransfer(); dt.setData('text/plain', 'Mailbox e2e: call the vendor back')
-    document.querySelector('[data-testid=world-view]')?.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }))
+    document.querySelector('[data-testid=world-app]')?.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }))
   })()`)
-  await sleep(400)
+  await sleep(500)
   check(
     'dropping text on the world opens the mailbox with that text as a task',
     await main.ev(
@@ -1499,40 +1504,65 @@ try {
   )
   await main.ev(`document.querySelector('[data-testid=mailbox-send]')?.click()`)
   await sleep(2200)
+  await main.ev(
+    `document.querySelector('[data-testid=mailbox-panel] [aria-label="Close mailbox"]')?.click()`
+  )
+  await sleep(300)
   check(
     'sending it files it and closes the mailbox',
     await main.ev(`!document.querySelector('[data-testid=mailbox-capture]')`)
   )
-  await main.ev(`document.querySelector('[data-testid=world-scene-tasks]')?.click()`)
-  for (
-    let i = 0;
-    i < 40 && !(await main.ev(`!!document.querySelector('[data-testid=tasks-world] canvas')`));
-    i++
-  )
-    await sleep(250)
+  // The camera goes to the quest board and to the stars above the island.
+  await main.ev(`document.querySelector('[data-testid=world-look-board]')?.click()`)
+  await sleep(2500)
+  await main.shot('07d-quest-board.png')
+  await main.ev(`document.querySelector('[data-testid=world-look-stars]')?.click()`)
+  await sleep(2500)
   check(
-    'the Tasks scene draws the 3D board',
-    await main.ev(`!!document.querySelector('[data-testid=tasks-world] canvas')`)
-  )
-  await sleep(1500)
-  await main.shot('07d-task-board.png')
-  await main.ev(`document.querySelector('[data-testid=world-scene-relations]')?.click()`)
-  await sleep(1500)
-  check(
-    'the Relationships scene opens with its canvas and a find button',
-    await main.ev(
-      `!!document.querySelector('[data-testid=relations-world] canvas') && !!document.querySelector('[data-testid=relations-find]')`
-    )
+    'the relationships float above the island, with their controls when you look up',
+    await main.ev(`!!document.querySelector('[data-testid=relations-find]')`)
   )
   await main.shot('07e-constellation.png')
-  await main.ev(`document.querySelector('[data-testid=world-scene-insights]')?.click()`)
-  await sleep(500)
-  await main.ev(`document.querySelector('[data-testid=ac-view-list]')?.click()`)
-  await sleep(500)
+  // The avatar's chat docks at the side.
+  await main.ev(
+    `[...document.querySelectorAll('[data-testid=world-app] button')].find(b=>b.textContent==='Talk')?.click()`
+  )
+  await sleep(2500)
   check(
-    'switching back shows the list',
+    'the Co-Pilot chat opens in a docked panel',
+    await main.ev(`!!document.querySelector('[data-testid=agent-chat]')`)
+  )
+  await main.shot('07f-chat.png')
+  await main.ev(
+    `document.querySelector('[data-testid=agent-chat] [aria-label="Close chat"]')?.click()`
+  )
+  // Library and timeline.
+  await main.ev(`document.querySelector('[data-testid=world-go-library]')?.click()`)
+  await sleep(3500)
+  check(
+    'the library opens, with a way back',
     await main.ev(
-      `!document.querySelector('[data-testid=world-view]') && !!document.querySelector('[data-testid=ac-section-facts]')`
+      `document.querySelector('[data-testid=world-back]')?.textContent?.includes('island') === true`
+    )
+  )
+  await main.shot('07g-library.png')
+  await main.ev(`document.querySelector('[data-testid=world-back]')?.click()`)
+  await sleep(1500)
+  await main.ev(`document.querySelector('[data-testid=world-go-timeline]')?.click()`)
+  await sleep(3500)
+  check(
+    'the timeline opens with its slider',
+    await main.ev(`!!document.querySelector('[data-testid=timeline-slider]')`)
+  )
+  await main.shot('07h-timeline.png')
+  await main.ev(`document.querySelector('[data-testid=world-back]')?.click()`)
+  await sleep(1500)
+  await main.ev(`document.querySelector('[data-testid=world-back]')?.click()`)
+  await sleep(800)
+  check(
+    'Back returns to the normal viewer',
+    await main.ev(
+      `!document.querySelector('[data-testid=world-app]') && !!document.querySelector('[data-testid=ac-section-facts]')`
     )
   )
   // The Email and Chat lists are sections of the same page (no orphaned pages).

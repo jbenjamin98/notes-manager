@@ -5,8 +5,10 @@ import { guessKind } from './captureKind'
 export default function MailboxCapture({
   initial,
   onCapture,
-  onClose
+  onClose,
+  className = 'absolute inset-x-0 bottom-4 mx-auto w-[min(26rem,calc(100%-1.5rem))] rounded-2xl border border-white/25 bg-black/75 p-3 text-white shadow-xl backdrop-blur'
 }: {
+  className?: string
   initial: string
   onCapture: (text: string, as: 'task' | 'note') => Promise<string>
   onClose: () => void
@@ -31,10 +33,7 @@ export default function MailboxCapture({
   const seg = (on: boolean): string =>
     `rounded-full px-3 py-1 text-xs font-semibold ${on ? 'bg-sky-500/70 text-white' : 'text-white/70 hover:text-white'}`
   return (
-    <div
-      className="absolute inset-x-0 bottom-4 mx-auto w-[min(26rem,calc(100%-1.5rem))] rounded-2xl border border-white/25 bg-black/75 p-3 text-white shadow-xl backdrop-blur"
-      data-testid="mailbox-capture"
-    >
+    <div className={className} data-testid="mailbox-capture">
       <div className="mb-1.5 flex items-center justify-between text-xs">
         <span className="font-semibold">Drop it in the mailbox</span>
         <button aria-label="Close" className="text-white/60 hover:text-white" onClick={onClose}>

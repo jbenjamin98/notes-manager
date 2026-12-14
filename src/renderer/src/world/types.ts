@@ -11,7 +11,9 @@ export interface WorldItem {
   sourceLabel: string
   due: string | null
   owner: string | null
-  /** Overdue, due soon, or asked of you: the agent visits these first. */
+  /** When it was found (ISO date), for the timeline. */
+  at: string | null
+  /** Overdue, due soon, or asked of you. */
   urgent: boolean
   /** Set for knowledge that was filed without review: still marked Auto, or already looked at. */
   filed?: 'pending' | 'reviewed'
@@ -31,3 +33,4 @@ export interface WorldActions {
 }
 
 export type Quality = 'high' | 'low'
+export type SceneId = 'island' | 'library' | 'timeline'
