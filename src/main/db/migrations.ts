@@ -454,5 +454,112 @@ CREATE TABLE llm_events (
 );
 CREATE INDEX idx_llm_usage_feature_ts ON llm_usage(feature, ts);
 `
+  },
+  {
+    version: 15,
+    name: 'task-stage',
+    sql: `
+-- Kanban column for an open task: todo or doing (done is the checkbox).
+ALTER TABLE tasks ADD COLUMN stage TEXT NOT NULL DEFAULT 'todo';
+`
+  },
+  {
+    version: 16,
+    name: 'task-canceled',
+    sql: `
+-- A task can now be closed without being done ([-] in the note): status gains 'canceled'.
+CREATE TABLE tasks_new (
+  id TEXT PRIMARY KEY,
+  note_id TEXT NOT NULL REFERENCES notes(id) ON DELETE CASCADE,
+  line_hash TEXT NOT NULL,
+  description TEXT NOT NULL,
+  owner TEXT NOT NULL DEFAULT 'Me',
+  is_mine INTEGER NOT NULL DEFAULT 1,
+  due_date TEXT,
+  priority TEXT CHECK (priority IN ('High','Medium','Low')),
+  est_minutes INTEGER,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','completed','canceled')),
+  assigned_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  completed_at TEXT,
+  auto_owner INTEGER NOT NULL DEFAULT 0,
+  auto_due INTEGER NOT NULL DEFAULT 0,
+  source_id TEXT,
+  source_label TEXT,
+  stage TEXT NOT NULL DEFAULT 'todo'
+);
+INSERT INTO tasks_new (id,note_id,line_hash,description,owner,is_mine,due_date,priority,est_minutes,status,assigned_at,completed_at,auto_owner,auto_due,source_id,source_label,stage)
+  SELECT id,note_id,line_hash,description,owner,is_mine,due_date,priority,est_minutes,status,assigned_at,completed_at,auto_owner,auto_due,source_id,source_label,stage FROM tasks;
+DROP TABLE tasks;
+ALTER TABLE tasks_new RENAME TO tasks;
+CREATE INDEX idx_tasks_status_due ON tasks(status, due_date);
+CREATE INDEX idx_tasks_note ON tasks(note_id);
+`
+  },
+  {
+    version: 17,
+    name: 'task-log',
+    sql: `
+-- Comments and history live apart from the tasks rows (no foreign key) so they survive a reindex
+-- and a line that is cut and pasted back.
+CREATE TABLE task_comments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  task_id TEXT NOT NULL,
+  ts TEXT NOT NULL,
+  body TEXT NOT NULL
+);
+CREATE INDEX idx_task_comments_task ON task_comments(task_id, ts);
+CREATE TABLE task_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  task_id TEXT NOT NULL,
+  ts TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  detail TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX idx_task_events_task ON task_events(task_id, ts);
+`
+  },
+  {
+    version: 18,
+    name: 'task-people',
+    sql: `
+-- Tasks are always yours. Who a task is for or about is kept as related people instead of an owner.
+ALTER TABLE tasks ADD COLUMN people TEXT NOT NULL DEFAULT '[]';
+UPDATE tasks SET people = json_array(owner) WHERE is_mine = 0;
+UPDATE tasks SET owner = 'Me', is_mine = 1 WHERE is_mine = 0;
+`
+  },
+  {
+    version: 19,
+    name: 'insights-auto-filed',
+    sql: `
+-- Knowledge from email and chat is filed into notes without review; remember where, so it can be undone.
+ALTER TABLE insights ADD COLUMN auto INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE insights ADD COLUMN filed_path TEXT;
+ALTER TABLE insights ADD COLUMN filed_line TEXT;
+ALTER TABLE insights ADD COLUMN filed_at TEXT;
+`
+  },
+  {
+    version: 20,
+    name: 'entity-relations',
+    sql: `
+-- What kind of relationship two entities have (works with, reports to, customer of...). The AI proposes,
+-- the owner confirms or corrects; a pair is stored once (a < b by id). Who is linked to whom is not
+-- stored: it is recomputed from the notes and insights, so this only holds the decisions.
+CREATE TABLE entity_relations (
+  a TEXT NOT NULL,
+  b TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  label TEXT NOT NULL DEFAULT '',
+  -- 'ab' a is the subject (a reports to b), 'ba' the other way round, 'both' mutual, '' none
+  dir TEXT NOT NULL DEFAULT 'both',
+  status TEXT NOT NULL DEFAULT 'proposed' CHECK (status IN ('proposed','confirmed','rejected')),
+  confidence REAL NOT NULL DEFAULT 0.5,
+  evidence TEXT NOT NULL DEFAULT '',
+  typed_support INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (a, b)
+);
+`
   }
 ]

@@ -31,7 +31,7 @@ const kTokens = (n: number): string =>
 export function aiHealth(s: LlmStatus | null, now: number): AiHealth {
   const hidden: AiHealth = { hidden: true, tone: 'ok', label: '', detail: '', budgetShare: 0 }
   if (!s || !s.enabled) return hidden
-  const live = s.providers.filter((p) => p.hasKey && p.enabled)
+  const live = s.providers.filter((p) => p.hasKey)
   if (live.length === 0) return hidden
 
   const { used, limit } = s.budget
@@ -53,8 +53,8 @@ export function aiHealth(s: LlmStatus | null, now: number): AiHealth {
       return {
         ...base,
         tone: 'bad',
-        label: 'AI key rejected',
-        detail: 'The AI provider rejected its key. Paste a new one in Settings.'
+        label: 'OpenRouter sign-in expired',
+        detail: 'OpenRouter rejected the saved sign-in. Connect OpenRouter again in Settings.'
       }
     const next = live
       .map((p) => p.until)
@@ -65,8 +65,8 @@ export function aiHealth(s: LlmStatus | null, now: number): AiHealth {
       tone: 'warn',
       label: next ? `AI resting ${untilText(next, now)}` : 'AI resting',
       detail: next
-        ? `The AI provider is rate-limited or busy. It resumes in about ${untilText(next, now)}; meanwhile the Co-Pilot works on your computer.`
-        : 'The AI provider is rate-limited or busy. It resumes by itself.'
+        ? `OpenRouter is rate-limited or busy. It resumes in about ${untilText(next, now)}; meanwhile the Co-Pilot works on your computer.`
+        : 'OpenRouter is rate-limited or busy. It resumes by itself.'
     }
   }
 
@@ -83,7 +83,7 @@ export function aiHealth(s: LlmStatus | null, now: number): AiHealth {
       ...base,
       tone: 'warn',
       label: 'AI nearly at its limit',
-      detail: `${low.label} reports less than 10% of its current rate limit left. The Co-Pilot will switch providers or wait if it runs out.`
+      detail: `${low.label} reports less than 10% of its current rate limit left. The Co-Pilot will wait if it runs out.`
     }
 
   if (share >= 0.8)

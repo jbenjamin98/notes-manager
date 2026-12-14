@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { LlmStatus } from '@shared/contract'
-import { KEY_GUIDES, type KeyGuide } from '../keyGuide'
 import { useFocusTrap } from '../useFocusTrap'
 import { useGoogleConnection } from '../hooks'
 import { BridgeSetup } from './BridgeSetup'
@@ -16,111 +15,37 @@ const STEPS = ['Welcome', 'Your Notes', 'Google', 'AI', 'Shortcuts'] as const
 /** A small animated picture per step. */
 const ART = ['👋', '📁', '🔗', 'ai', '🎉'] as const
 
-/** Numbered "how to get a key" steps for one provider, with a button that opens the right page. */
-export function KeySteps({ g, keyUrl }: { g: KeyGuide; keyUrl: string }): React.JSX.Element {
-  return (
-    <div className="rounded-xl border border-line bg-surface p-3 text-sm">
-      <p className="text-xs text-muted">
-        {g.cost} A real key looks like <code className="rounded bg-field px-1">{g.looksLike}</code>
-      </p>
-      <ol className="mt-2 list-decimal space-y-1 pl-5 text-xs">
-        {g.steps.map((s) => (
-          <li key={s}>{s}</li>
-        ))}
-      </ol>
-      <button
-        className={`${btn} mt-3`}
-        onClick={() => void window.api.invoke('app:open-external', { url: keyUrl })}
-      >
-        Open the Key Page
-      </button>
-      {g.note && <p className="mt-2 text-xs text-muted">{g.note}</p>}
-    </div>
-  )
-}
-
-type KeyPhase = 'idle' | 'typing' | 'checking' | 'ok' | 'bad'
-export interface KeyDraft {
-  pick: KeyGuide['id']
-  key: string
-  phase: KeyPhase
-  text: string
-}
-
-/** Looks like something worth testing (no spaces, long enough). */
-const plausible = (k: string): boolean => k.trim().length >= 20 && !/\s/.test(k.trim())
-
-/**
- * Saves and tests a key as soon as it looks like one (paste is enough), so leaving the step never
- * loses it. The state lives in the guide, not the step.
- */
-function useKeyDraft(onStatus: (s: LlmStatus) => void): {
-  draft: KeyDraft
-  setDraft: (d: Partial<KeyDraft>) => void
-  commit: () => Promise<void>
-} {
-  const [draft, setState] = useState<KeyDraft>({ pick: 'gemini', key: '', phase: 'idle', text: '' })
-  const setDraft = useCallback((d: Partial<KeyDraft>) => setState((s) => ({ ...s, ...d })), [])
-  const running = useRef<string | null>(null)
-
-  const commit = useCallback(async (): Promise<void> => {
-    const { pick, key } = draft
-    const k = key.trim()
-    if (!k || running.current === pick + k) return
-    running.current = pick + k
-    setDraft({ phase: 'checking', text: 'Checking your key…' })
-    const r = await window.api.invoke('llm:set-key', { provider: pick, key: k })
-    if (!r.ok) {
-      running.current = null
-      return setDraft({ phase: 'bad', text: r.error.message })
-    }
-    onStatus(r.data)
-    const t = await window.api.invoke('llm:test', { provider: pick })
-    running.current = null
-    const ok = t.ok && t.data.ok
-    setDraft({
-      phase: ok ? 'ok' : 'bad',
-      text: t.ok ? t.data.message : t.error.message,
-      key: ok ? '' : key
-    })
-    const s = await window.api.invoke('llm:status')
-    if (s.ok) onStatus(s.data)
-  }, [draft, onStatus, setDraft])
-
-  // Paste (or finish typing) a plausible key: save and test it without a button press.
-  useEffect(() => {
-    if (draft.phase !== 'typing' || !plausible(draft.key)) return
-    const t = setTimeout(() => void commit(), 700)
-    return () => clearTimeout(t)
-  }, [draft.phase, draft.key, commit])
-
-  return { draft, setDraft, commit }
-}
-
-function KeyStep({
+/** One button: sign in to OpenRouter in the browser. No key to create or paste. */
+function AiStep({
   status,
-  draft,
-  setDraft,
-  commit
+  onStatus
 }: {
   status: LlmStatus | null
-  draft: KeyDraft
-  setDraft: (d: Partial<KeyDraft>) => void
-  commit: () => Promise<void>
+  onStatus: (s: LlmStatus) => void
 }): React.JSX.Element {
-  const guide = KEY_GUIDES.find((g) => g.id === draft.pick)!
-  const prov = status?.providers.find((p) => p.id === draft.pick)
-  const working = status?.providers.filter((p) => p.hasKey && p.state !== 'auth-failed') ?? []
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const p = status?.providers[0]
+  const connected = !!p?.hasKey && p.state !== 'auth-failed'
+
+  const connect = async (): Promise<void> => {
+    setBusy(true)
+    setError('')
+    const r = await window.api.invoke('llm:connect')
+    setBusy(false)
+    if (r.ok) onStatus(r.data)
+    else setError(r.error.message)
+  }
 
   return (
     <div className="wiz-stagger">
       <p className="text-sm">
-        The Co-Pilot answers questions about your notes and turns a messy brain-dump into tasks and
-        notes. It needs <strong>your own</strong> API key. Optional: skip it and everything else
-        still works.
+        The Co-Pilot answers questions about your notes, drafts and plans with you, and turns a
+        messy brain-dump into tasks and notes. It uses <strong>OpenRouter</strong>: sign in once and
+        pick from Claude, GPT, Gemini and hundreds of other models. Optional: skip it and everything
+        else still works.
       </p>
-
-      {working.length > 0 && (
+      {connected && (
         <div
           data-testid="ai-connected"
           className="pop mt-3 flex items-center gap-2 rounded-xl border border-ok/30 bg-ok/10 px-3 py-2 text-sm"
@@ -129,97 +54,40 @@ function KeyStep({
             ✓
           </span>
           <span>
-            <strong>Connected:</strong> {working.map((p) => p.label).join(', ')}
-            <span className="text-muted"> · {working[0].models.chat}</span>
+            <strong>Connected to OpenRouter</strong>
+            <span className="text-muted"> · {p.models.chat}</span>
           </span>
         </div>
       )}
-
-      <div className="mt-3 flex flex-wrap gap-1.5" role="tablist" aria-label="Provider">
-        {KEY_GUIDES.map((g) => {
-          const p = status?.providers.find((x) => x.id === g.id)
-          return (
-            <button
-              key={g.id}
-              role="tab"
-              aria-selected={g.id === draft.pick}
-              onClick={() => setDraft({ pick: g.id, phase: 'idle', text: '', key: '' })}
-              className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition ${g.id === draft.pick ? 'border-transparent bg-accent-soft' : 'border-line text-muted hover:bg-hover'}`}
-            >
-              {p?.hasKey && (
-                <span
-                  aria-label="key saved"
-                  className={`h-1.5 w-1.5 rounded-full ${p.state === 'auth-failed' ? 'bg-danger' : 'bg-ok'}`}
-                />
-              )}
-              {g.name}
-              {g.id === 'gemini' && ' (Recommended)'}
-            </button>
-          )
-        })}
-      </div>
-      <div className="mt-3">
-        <KeySteps g={guide} keyUrl={prov?.keyUrl ?? ''} />
-      </div>
       {status && !status.canStoreKeys && (
         <p className="mt-2 text-xs text-danger">
-          This computer cannot encrypt secrets, so a key cannot be saved.
+          This computer cannot encrypt secrets, so the sign-in cannot be saved.
         </p>
       )}
-      <div className="mt-3 flex gap-2">
-        <div className="relative min-w-0 flex-1">
-          <input
-            type="password"
-            autoComplete="off"
-            spellCheck={false}
-            value={draft.key}
-            onChange={(e) => setDraft({ key: e.target.value, phase: 'typing', text: '' })}
-            onKeyDown={(e) => e.key === 'Enter' && void commit()}
-            placeholder={
-              prov?.hasKey
-                ? 'A key is saved. Paste a new one to replace it'
-                : 'Paste your API key here'
-            }
-            aria-label={`${guide.name} API key`}
-            className={`w-full rounded-lg border bg-field py-1.5 pr-8 pl-3 text-sm transition-colors ${
-              draft.phase === 'ok'
-                ? 'border-ok'
-                : draft.phase === 'bad'
-                  ? 'border-danger'
-                  : 'border-line'
-            }`}
-          />
-          <span aria-hidden className="absolute top-1/2 right-2.5 -translate-y-1/2 text-sm">
-            {draft.phase === 'checking' ? (
-              <span className="spin inline-block h-3.5 w-3.5 rounded-full border-2 border-accent border-t-transparent" />
-            ) : draft.phase === 'ok' ? (
-              <span className="pop inline-block text-ok">✓</span>
-            ) : draft.phase === 'bad' ? (
-              <span className="pop inline-block text-danger">!</span>
-            ) : null}
-          </span>
-        </div>
+      <div className="mt-3 flex flex-wrap gap-2">
         <button
           className={btn}
-          disabled={draft.phase === 'checking' || !draft.key.trim() || !status?.canStoreKeys}
-          onClick={() => void commit()}
+          data-testid="connect-openrouter"
+          disabled={busy || !status?.canStoreKeys}
+          onClick={() => void connect()}
         >
-          Save and Test
+          {busy ? 'Waiting for your browser…' : connected ? 'Reconnect' : 'Connect OpenRouter'}
         </button>
+        {busy && (
+          <button className={btn} onClick={() => void window.api.invoke('llm:cancel-connect')}>
+            Cancel
+          </button>
+        )}
       </div>
-      <p
-        role="status"
-        data-testid="key-status"
-        className={`mt-1.5 min-h-4 text-xs ${draft.phase === 'bad' ? 'text-danger' : draft.phase === 'ok' ? 'text-ok' : 'text-muted'}`}
-      >
-        {draft.phase === 'typing' && draft.key && !plausible(draft.key)
-          ? `Keep going: ${guide.name} keys look like ${guide.looksLike}`
-          : draft.phase === 'typing'
-            ? 'Looks like a key. Checking in a moment…'
-            : draft.text}
-      </p>
+      {error && (
+        <p role="status" className="mt-1.5 text-xs text-danger">
+          {error}
+        </p>
+      )}
       <p className="mt-2 text-xs text-muted">
-        Your key is encrypted for your Windows account on this computer.
+        You need an OpenRouter account with a little credit. The key it creates for this app is
+        encrypted for your Windows account on this computer, and you can revoke it any time on
+        openrouter.ai.
       </p>
     </div>
   )
@@ -261,7 +129,6 @@ export default function SetupGuide({
   const [status, setStatus] = useState<LlmStatus | null>(null)
   const [celebrate, setCelebrate] = useState(0)
   const conn = useGoogleConnection()
-  const { draft, setDraft, commit } = useKeyDraft(setStatus)
   // The organisation may ship a built-in Google sign-in; otherwise the private script is the way in.
   const [oauthDefault, setOauthDefault] = useState(false)
   const [oauthBusy, setOauthBusy] = useState(false)
@@ -309,8 +176,6 @@ export default function SetupGuide({
   const go = async (to: number): Promise<void> => {
     if (to < 0 || to >= STEPS.length || to === step) return
     if (step === 1) await saveName()
-    // A key typed but not yet checked is saved on the way out, never dropped.
-    if (step === 3 && draft.key.trim() && draft.phase !== 'ok') void commit()
     setDir(to > step ? 'fwd' : 'back')
     setStep(to)
     if (to === STEPS.length - 1) setCelebrate((n) => n + 1)
@@ -527,7 +392,7 @@ export default function SetupGuide({
             {step === 3 && (
               <div>
                 <h2 className="mb-2 text-center text-xl font-semibold">Turn On the Co-Pilot</h2>
-                <KeyStep status={status} draft={draft} setDraft={setDraft} commit={commit} />
+                <AiStep status={status} onStatus={setStatus} />
               </div>
             )}
 

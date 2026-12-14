@@ -3,7 +3,7 @@ import type { ChatIn, SpaceMode } from './types'
 
 /**
  * Storing Chat messages. Volume is high and only some of it matters, so this keeps only what the
- * user asked to follow: the space mode decides (DMs and group chats: everything; spaces: only
+ * user asked to follow: the space mode decides (one-to-one chats: everything; group chats and spaces: only
  * mentions of me, replies in threads I wrote in, and my own messages). Text is kept
  * on this computer only, for two weeks (the insights drawn from it stay).
  */
@@ -15,7 +15,8 @@ export const hasQuestion = (t: string): boolean =>
 
 export function effectiveMode(type: string, mode: string): SpaceMode {
   if (mode === 'track' || mode === 'mentions' || mode === 'ignore') return mode
-  return type === 'space' ? 'mentions' : 'track'
+  // Only one-to-one chats are followed in full; group chats and spaces: what mentions or involves me.
+  return type === 'dm' ? 'track' : 'mentions'
 }
 
 export function ingestChat(db: Db, msgs: ChatIn[]): { stored: number; skipped: number } {

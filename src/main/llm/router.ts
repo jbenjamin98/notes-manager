@@ -3,11 +3,11 @@ import type { z } from 'zod'
 import type { Db } from '../db'
 import {
   CALLERS,
-  clearGeminiModelCache,
   DEFAULT_BASE,
   DEFAULT_MODELS,
   LlmHttpError,
   PROVIDERS,
+  PROVIDER_IDS,
   type ChatMsg,
   type ProviderId,
   type RateLimits,
@@ -18,11 +18,7 @@ export type { ProviderId, Tier, ChatMsg, RateLimits } from './providers'
 
 export interface LlmConfig {
   enabled: boolean
-  /** Preference order. A provider without a key is skipped. */
-  order: ProviderId[]
-  /** Providers the user switched off (they keep their key but are never called). */
-  disabled?: ProviderId[]
-  /** Optional per-provider model overrides (free-tier model names change often). */
+  /** Optional model overrides per tier (OpenRouter model ids). */
   models?: Partial<Record<ProviderId, Partial<Record<Tier, string>>>>
   baseUrls?: Partial<Record<ProviderId, string>>
 }
@@ -50,14 +46,13 @@ export class LlmUnavailable extends Error {
   }
 }
 
-export type ProviderState = 'ready' | 'cooldown' | 'auth-failed' | 'no-key' | 'disabled'
+export type ProviderState = 'ready' | 'cooldown' | 'auth-failed' | 'no-key'
 
 export interface RouterStatus {
   enabled: boolean
   providers: {
     id: ProviderId
     hasKey: boolean
-    enabled: boolean
     state: ProviderState
     until: number | null
     lastError: string | null
@@ -115,7 +110,7 @@ export interface JsonRequest<T> {
   maxOut?: number
   /** What this call is for ("ask", "capture", "action:summarize-note"...), for the spend meter. */
   feature?: string
-  /** One repair attempt for invalid JSON (default on; Light mode turns it off to save tokens). */
+  /** One repair attempt for invalid JSON (default on). */
   repair?: boolean
 }
 
@@ -168,7 +163,6 @@ export class LlmRouter {
   /** Forget cooldowns for a provider (its key just changed). */
   resetHealth(p: ProviderId): void {
     this.health.delete(p)
-    if (p === 'gemini') clearGeminiModelCache()
   }
 
   private usage(p: ProviderId): RouterStatus['providers'][number]['usage'] {
@@ -222,23 +216,19 @@ export class LlmRouter {
     const now = this.now()
     return {
       enabled: cfg.enabled,
-      providers: cfg.order.map((id) => {
+      providers: PROVIDER_IDS.map((id) => {
         const hasKey = !!this.deps.getKey(id)
-        const enabled = !cfg.disabled?.includes(id)
         const x = this.h(id)
         const state: ProviderState = !hasKey
           ? 'no-key'
-          : !enabled
-            ? 'disabled'
-            : x.authFailedUntil > now
-              ? 'auth-failed'
-              : x.openUntil > now || this.recentCalls(id) >= PROVIDERS[id].rpm
-                ? 'cooldown'
-                : 'ready'
+          : x.authFailedUntil > now
+            ? 'auth-failed'
+            : x.openUntil > now || this.recentCalls(id) >= PROVIDERS[id].rpm
+              ? 'cooldown'
+              : 'ready'
         return {
           id,
           hasKey,
-          enabled,
           state,
           until:
             Math.max(x.openUntil, x.authFailedUntil) > now
@@ -271,8 +261,8 @@ export class LlmRouter {
 
   /**
    * Is there comfortable room for work that can wait (reading mail and meetings in the background)?
-   * False while the daily budget is nearly spent (80% to 99%), every provider is cooling down, or the
-   * providers report under 20% of their rate-limit window. When the budget is fully spent this is
+   * False while the daily budget (if one is set) is nearly spent (80% to 99%), the provider is cooling
+   * down, or it reports under 20% of its rate-limit window. When the budget is fully spent this is
    * true on purpose: the normal path then falls back to on-computer rules by itself.
    */
   hasHeadroom(): boolean {
@@ -281,7 +271,7 @@ export class LlmRouter {
       const share = b.used / b.limit
       if (share >= 0.8 && share < 1) return false
     }
-    const live = this.status().providers.filter((p) => p.hasKey && p.enabled)
+    const live = this.status().providers.filter((p) => p.hasKey)
     if (live.length === 0) return true
     const ready = live.filter((p) => p.state === 'ready')
     if (ready.length === 0) return live.every((p) => p.state === 'auth-failed')
@@ -437,15 +427,7 @@ export class LlmRouter {
     const ctrl = new AbortController()
     const timer = setTimeout(() => ctrl.abort(), this.deps.timeoutMs ?? 30_000)
     try {
-      const res = await CALLERS[PROVIDERS[p].kind](
-        f,
-        base,
-        key,
-        model,
-        messages,
-        ctrl.signal,
-        maxOut
-      )
+      const res = await CALLERS[p](f, base, key, model, messages, ctrl.signal, maxOut)
       const usedModel = res.model ?? model
       this.log(p, usedModel, true, res.tokensIn, res.tokensOut, feature)
       if (res.limits) this.saveLimits(p, res.limits)
@@ -461,9 +443,9 @@ export class LlmRouter {
   }
 
   /**
-   * Ask for JSON matching `schema`, trying providers in order. Validates with zod and, if the model
-   * wrote something invalid, asks once more with the exact problems. Falls through to the next
-   * provider on rate limits, auth errors, outages and unrepairable output.
+   * Ask for JSON matching `schema`. Validates with zod and, if the model wrote something invalid,
+   * asks once more with the exact problems. Rate limits, auth errors and outages put OpenRouter on a
+   * short cooldown so the caller falls back to on-computer behaviour instead of hammering it.
    */
   async generateJson<T>(req: JsonRequest<T>): Promise<JsonResult<T>> {
     const cfg = this.deps.getConfig()
@@ -484,7 +466,7 @@ export class LlmRouter {
         const parsed = req.schema.safeParse(JSON.parse(hit.r))
         if (parsed.success) {
           this.countCacheHit()
-          return { data: parsed.data, provider: cfg.order[0], model: 'cache', cached: true }
+          return { data: parsed.data, provider: 'openrouter', model: 'cache', cached: true }
         }
       }
     }
@@ -494,16 +476,11 @@ export class LlmRouter {
     if (b.limit > 0 && b.used >= b.limit && !req.only)
       throw new LlmUnavailable(
         'budget',
-        `Today's AI budget (${b.limit.toLocaleString()} tokens) is used up, so this was done on your computer. Raise it in Settings → AI Co-Pilot.`
+        `Today's AI budget (${b.limit.toLocaleString()} tokens) is used up, so this was done on your computer. Raise it in Settings → AI.`
       )
-    const keyed = cfg.order.filter(
-      (p) => !!this.deps.getKey(p) && (req.only ? req.only === p : !cfg.disabled?.includes(p))
-    )
+    const keyed = PROVIDER_IDS.filter((p) => !!this.deps.getKey(p) && (!req.only || req.only === p))
     if (keyed.length === 0)
-      throw new LlmUnavailable(
-        'no-key',
-        'Add an API key for at least one AI provider in Settings to turn on AI.'
-      )
+      throw new LlmUnavailable('no-key', 'Connect OpenRouter in Settings to turn on AI.')
     const usable = keyed.filter((p) => {
       const x = this.h(p)
       return (
@@ -511,10 +488,7 @@ export class LlmRouter {
       )
     })
     if (usable.length === 0)
-      throw new LlmUnavailable(
-        'busy',
-        'The AI providers are busy or cooling down. Try again in a minute.'
-      )
+      throw new LlmUnavailable('busy', 'OpenRouter is busy or cooling down. Try again in a minute.')
 
     const errors: string[] = []
     for (const p of usable) {
@@ -603,6 +577,6 @@ export class LlmRouter {
         }
       }
     }
-    throw new LlmUnavailable('failed', `The AI providers could not answer (${errors.join(' | ')}).`)
+    throw new LlmUnavailable('failed', `The AI could not answer (${errors.join(' | ')}).`)
   }
 }

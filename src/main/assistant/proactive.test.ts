@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { openDb } from '../db'
 import { applyEvents } from '../calendar/sync'
 import { candidates, fresh, markAnnounced, type ProEnv } from './proactive'
-import { PERSONAS, PERSONA_IDS, fill, personaFor } from '../../shared/personas'
+import { PERSONAS, PERSONA_IDS, fill, personaFor, setStyleGuide } from '../../shared/personas'
 import type { TaskItem } from '../vault/vault'
 
 const task = (o: Partial<TaskItem>): TaskItem =>
@@ -41,7 +41,7 @@ function env(over: Partial<ProEnv> & { now: Date }): ProEnv {
   ])
   return {
     db,
-    persona: 'nova',
+    persona: 'me',
     tasks: [],
     awaitingMe: [],
     workStartMin: 480,
@@ -52,15 +52,21 @@ function env(over: Partial<ProEnv> & { now: Date }): ProEnv {
 }
 const FRI = (h: number, m = 0): Date => new Date(2026, 10, 13, h, m)
 
-describe('personas', () => {
-  it('every persona has a distinct name, a tone line and all the phrases', () => {
-    expect(new Set(PERSONA_IDS.map((p) => PERSONAS[p].name)).size).toBe(4)
-    for (const p of PERSONA_IDS) {
-      expect(PERSONAS[p].tone.length).toBeGreaterThan(10)
-      expect(Object.values(PERSONAS[p].say).every((s) => s.length > 5)).toBe(true)
-    }
-    expect(personaFor('nope').id).toBe('nova')
+describe('the Co-Pilot', () => {
+  it('is one persona with a tone line and all the phrases; any old id gets it', () => {
+    expect(PERSONA_IDS).toEqual(['me'])
+    expect(PERSONAS.me.tone.length).toBeGreaterThan(10)
+    expect(Object.values(PERSONAS.me.say).every((s) => s.length > 5)).toBe(true)
+    expect(personaFor('nope').id).toBe('me')
+    expect(personaFor('rook').id).toBe('me')
     expect(fill('{n} overdue{more}.', { n: 2 })).toBe('2 overdue.')
+  })
+
+  it('writes in the learned style once there is one', () => {
+    setStyleGuide('Short and dry. No exclamation marks.')
+    expect(personaFor().voice).toContain('Short and dry')
+    setStyleGuide('')
+    expect(personaFor().voice).not.toContain('style guide')
   })
 })
 
@@ -76,7 +82,6 @@ describe('proactive messages', () => {
     expect(brief.body).toContain('1 overdue')
     expect(brief.body).toContain('1 meeting')
     expect(brief.chips).toEqual(["What's due today?", 'Plan my day::day-brief:'])
-    expect(candidates(env({ now: FRI(8, 30), persona: 'rook' }))[0].body).toMatch(/Suspicious/)
     expect(candidates(env({ now: new Date(2026, 10, 14, 8, 30) }))).toEqual([]) // Saturday
   })
 

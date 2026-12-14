@@ -8,6 +8,7 @@ import { type CalendarSync } from '../calendar/sync'
 import { type Vault } from '../vault/vault'
 import { type Assistant } from '../assistant/assistant'
 import { type LlmRouter } from '../llm/router'
+import { type OpenRouterOAuth } from '../llm/openrouterOAuth'
 import { type SecretStore } from '../services/secrets'
 import { type CaptureWindow } from '../capture'
 import { type GoogleConnector } from '../google/connector'
@@ -25,6 +26,7 @@ export interface Ctx {
   engine: NudgeEngine
   assistant: Assistant
   llm: LlmRouter
+  openrouter: OpenRouterOAuth
   secrets: SecretStore
   capture: CaptureWindow
   google: GoogleConnector

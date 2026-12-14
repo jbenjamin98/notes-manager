@@ -78,7 +78,7 @@ export async function insightsFromChat(deps: PipelineDeps): Promise<number> {
   const rows = deps.db
     .prepare(
       `SELECT id, space, space_name, space_type, sender, sender_id, text, created_at, thread, from_me, mentions_me, has_question
-         FROM chat_messages WHERE created_at > datetime('now','-14 days')
+         FROM chat_messages WHERE created_at > datetime('now','-7 days')
           AND space NOT IN (SELECT space FROM chat_spaces WHERE mode = 'ignore')
         ORDER BY created_at`
     )

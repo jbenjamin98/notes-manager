@@ -11,7 +11,7 @@ export function setTaskChecked(content: string, id: string, checked: boolean): s
   for (let i = 0; i < lines.length; i++) {
     const t = parseTaskLine(lines[i], i)
     if (t?.id === id) {
-      const next = lines[i].replace(/^(\s*- \[)( |x|X)(\])/, `$1${checked ? 'x' : ' '}$3`)
+      const next = lines[i].replace(/^(\s*- \[)( |x|X|-)(\])/, `$1${checked ? 'x' : ' '}$3`)
       if (next === lines[i]) return content
       lines[i] = next
       return lines.join('')
@@ -131,20 +131,83 @@ export function setFrontmatterMention(content: string, short: string, full: stri
   return lines.join('')
 }
 
-/**
- * Set or clear a task's `due:` field, located by ^id. Only that line changes; its other
- * fields are preserved (spacing around ` | ` is normalised). Null if the task isn't found.
- */
-export function setTaskDue(content: string, id: string, due: string | null): string | null {
+/** Set a task's checkbox to open `[ ]`, done `[x]` or canceled `[-]`. Null if the task isn't found. */
+export function setTaskBox(
+  content: string,
+  id: string,
+  box: 'open' | 'done' | 'canceled'
+): string | null {
   const lines = splitLines(content)
+  const ch = box === 'done' ? 'x' : box === 'canceled' ? '-' : ' '
+  for (let i = 0; i < lines.length; i++) {
+    if (parseTaskLine(lines[i], i)?.id !== id) continue
+    lines[i] = lines[i].replace(/^(\s*- \[)( |x|X|-)(\])/, `$1${ch}$3`)
+    return lines.join('')
+  }
+  return null
+}
+
+/** Set or clear one task's due date. */
+export function setTaskDue(content: string, id: string, due: string | null): string | null {
+  return setTaskField(content, id, 'due', due)
+}
+
+/**
+ * Set (or clear, with null) one `| key:value` field on a task line (due, priority, stage...).
+ * Other fields are preserved; spacing around ` | ` is normalised. Null if the task isn't found.
+ */
+export function setTaskField(
+  content: string,
+  id: string,
+  key: 'due' | 'priority' | 'stage',
+  value: string | null
+): string | null {
+  const lines = splitLines(content)
+  const re = new RegExp(`^${key}:`, 'i')
   for (let i = 0; i < lines.length; i++) {
     const t = parseTaskLine(lines[i], i)
     if (t?.id !== id) continue
     const m = /^(.*?)(\r\n|\n|\r)?$/s.exec(lines[i])!
     const body = m[1].replace(/\s\^[A-Za-z0-9]{4,12}\s*$/, '')
-    const segs = body.split(/\s+\|\s+/).filter((s) => !/^due:/i.test(s.trim()))
-    if (due) segs.push(`due:${due}`)
+    const segs = body.split(/\s+\|\s+/).filter((s) => !re.test(s.trim()))
+    if (value) segs.push(`${key}:${value}`)
     lines[i] = `${segs.join(' | ')} ^${id}${m[2] ?? ''}`
+    return lines.join('')
+  }
+  return null
+}
+
+/**
+ * Remove the `| owner | due | ...` fields from the task lines with these ids (all task lines when
+ * `ids` is omitted). The database holds those values; the line keeps the checkbox, the wording
+ * (and its source link) and the `^id`. Returns the content unchanged when nothing has fields.
+ */
+export function stripTaskFields(content: string, ids?: Set<string>): string {
+  const lines = splitLines(content)
+  let changed = false
+  for (let i = 0; i < lines.length; i++) {
+    const t = parseTaskLine(lines[i], i)
+    if (!t?.id || !t.fields.length || (ids && !ids.has(t.id))) continue
+    const m = /^(.*?)(\r\n|\n|\r)?$/s.exec(lines[i])!
+    const body = m[1].replace(/\s\^[A-Za-z0-9]{4,12}\s*$/, '')
+    const desc = body.split(/\s+\|\s+/)[0]
+    lines[i] = `${desc} ^${t.id}${m[2] ?? ''}`
+    changed = true
+  }
+  return changed ? lines.join('') : content
+}
+
+/** Replace a task's wording (keeps the checkbox, any fields and the ^id). Null if not found. */
+export function setTaskDescription(content: string, id: string, text: string): string | null {
+  const clean = text.replace(/\s+/g, ' ').trim()
+  if (!clean) return null
+  const lines = splitLines(content)
+  for (let i = 0; i < lines.length; i++) {
+    if (parseTaskLine(lines[i], i)?.id !== id) continue
+    const m = /^(\s*- \[[ xX-]\] )(.*?)(\r\n|\n|\r)?$/s.exec(lines[i])!
+    const body = m[2].replace(/\s\^[A-Za-z0-9]{4,12}\s*$/, '')
+    const [, ...fields] = body.split(/\s+\|\s+/)
+    lines[i] = `${m[1]}${[clean, ...fields].join(' | ')} ^${id}${m[3] ?? ''}`
     return lines.join('')
   }
   return null

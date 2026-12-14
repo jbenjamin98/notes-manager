@@ -1318,3 +1318,280 @@ button:not(:disabled):active {
 kbd {
   font-family: inherit;
 }
+
+/* ---- Rich text editor (ProseMirror) ---- */
+.canvas .nm-editor {
+  height: 100%;
+  overflow: auto;
+  padding: 10px 14px;
+}
+.nm-editor .ProseMirror {
+  min-height: 100%;
+  padding: 8px 4px 40vh;
+  outline: none;
+  font-size: 15px;
+  line-height: 1.75;
+  color: var(--fg);
+  caret-color: var(--fg);
+}
+.ProseMirror p {
+  margin: 0.25em 0;
+}
+.ProseMirror p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  color: var(--muted);
+  pointer-events: none;
+}
+.ProseMirror h1 {
+  font-size: 1.65em;
+  font-weight: 700;
+  line-height: 1.35;
+  margin: 0.6em 0 0.2em;
+}
+.ProseMirror h2 {
+  font-size: 1.32em;
+  font-weight: 650;
+  line-height: 1.4;
+  margin: 0.5em 0 0.2em;
+}
+.ProseMirror h3,
+.ProseMirror h4 {
+  font-size: 1.12em;
+  font-weight: 650;
+  margin: 0.4em 0 0.15em;
+}
+.ProseMirror a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.ProseMirror a[href^='nm://src/'] {
+  text-decoration: none;
+  font-size: 0.82em;
+  padding: 0 0.5em;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.ProseMirror a[href^='nm://src/']:hover {
+  color: var(--fg);
+  border-color: var(--accent);
+}
+.ProseMirror mark {
+  background: color-mix(in srgb, var(--warn) 35%, transparent);
+  color: inherit;
+  border-radius: 3px;
+  padding: 0 2px;
+}
+.ProseMirror code {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.92em;
+  background: var(--hover);
+  border-radius: 4px;
+  padding: 0 4px;
+}
+.ProseMirror pre {
+  background: var(--hover);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin: 0.5em 0;
+  overflow-x: auto;
+}
+.ProseMirror pre code {
+  background: none;
+  padding: 0;
+}
+.ProseMirror blockquote {
+  margin: 0.4em 0;
+  padding-left: 12px;
+  border-left: 3px solid var(--line);
+  color: var(--muted);
+}
+.ProseMirror hr {
+  border: none;
+  border-top: 1px solid var(--line);
+  margin: 0.8em 0;
+}
+.ProseMirror ul,
+.ProseMirror ol {
+  padding-left: 1.5em;
+  margin: 0.25em 0;
+}
+.ProseMirror ul {
+  list-style: disc;
+}
+.ProseMirror ol {
+  list-style: decimal;
+}
+.ProseMirror img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+  margin: 0.4em 0;
+}
+.ProseMirror img.ProseMirror-selectednode {
+  outline: 2px solid var(--accent);
+}
+.ProseMirror table {
+  border-collapse: collapse;
+  margin: 0.6em 0;
+  width: 100%;
+  table-layout: fixed;
+}
+.ProseMirror th,
+.ProseMirror td {
+  border: 1px solid var(--line);
+  padding: 4px 8px;
+  vertical-align: top;
+  position: relative;
+  min-width: 3em;
+}
+.ProseMirror th {
+  background: var(--hover);
+  font-weight: 650;
+  text-align: left;
+}
+.ProseMirror td > p,
+.ProseMirror th > p {
+  margin: 0;
+}
+.ProseMirror .selectedCell::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--accent-soft);
+  pointer-events: none;
+}
+/* Tasks: checkbox, wording, and the status tag with the task's id */
+.ProseMirror ul[data-type='taskList'] {
+  list-style: none;
+  padding-left: 0.2em;
+}
+.ProseMirror li[data-type='taskItem'] {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5em;
+}
+.ProseMirror li[data-type='taskItem'] > .nm-task-body {
+  flex: 1;
+  min-width: 0;
+}
+.ProseMirror li[data-type='taskItem'] ul[data-type='taskList'] {
+  margin-left: 0.4em;
+}
+.nm-task-box {
+  flex: none;
+  width: 1.05em;
+  height: 1.05em;
+  border: 1.5px solid var(--muted);
+  border-radius: 4px;
+  font-size: 0.75em;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transform: translateY(0.15em);
+}
+li[data-state='done'] > .nm-task-box {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+li[data-state='done'] > .nm-task-body,
+li[data-state='canceled'] > .nm-task-body {
+  opacity: 0.5;
+  text-decoration: line-through;
+}
+.nm-task-tag {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  font-size: 11px;
+  user-select: none;
+}
+.nm-task-status {
+  font-size: 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--field);
+  color: var(--fg);
+  padding: 0 0.5em;
+  cursor: pointer;
+}
+.nm-task-status[data-column='doing'] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.nm-task-status[data-column='review'] {
+  border-color: var(--s2);
+  color: var(--s2);
+}
+.nm-task-status[data-column='blocked'] {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+.nm-task-status[data-column='done'],
+.nm-task-status[data-column='canceled'] {
+  color: var(--muted);
+}
+.nm-task-id {
+  color: var(--muted);
+  opacity: 0.55;
+  font-family: ui-monospace, Consolas, monospace;
+}
+/* Known names, underlined by type */
+.nm-ent {
+  border-bottom: 2px dotted var(--muted);
+  border-radius: 1px;
+}
+.nm-ent-person {
+  border-bottom-color: var(--s1);
+}
+.nm-ent-customer {
+  border-bottom-color: var(--s2);
+}
+.nm-ent-system {
+  border-bottom-color: var(--s3);
+}
+.nm-maybe-tag {
+  border-bottom: 1.5px dotted var(--accent);
+  background: var(--accent-soft);
+  border-radius: 3px;
+}
+/* A Google Doc / Sheet / Slides address in a note shows as a chip. */
+.ProseMirror a[href*='docs.google.com'],
+.ProseMirror a[href*='drive.google.com'] {
+  text-decoration: none;
+  padding: 0 0.5em;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--hover);
+  color: var(--fg);
+  font-size: 0.9em;
+}
+
+/* The Co-Pilot portrait breathes slowly (see PersonaAvatar). */
+.avp-breathe {
+  animation: avp-breathe 4.5s ease-in-out infinite;
+}
+@keyframes avp-breathe {
+  0%,
+  100% {
+    transform: scale(1.18) translateY(6%);
+  }
+  50% {
+    transform: scale(1.2) translateY(5%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .avp-breathe,
+  .avatar-think {
+    animation: none;
+  }
+}

@@ -1,29 +1,13 @@
 import { describe, it, expect } from 'vitest'
-import { AI_MODES, AI_PROFILES, fitContext, profileFor } from './aiProfile'
+import { AI_PROFILE, fitContext } from './aiProfile'
 
-describe('AI modes', () => {
-  it('scale up monotonically from light to heavy', () => {
-    const [l, n, h] = AI_MODES.map((m) => AI_PROFILES[m])
-    for (const key of [
-      'retrieveK',
-      'snippetChars',
-      'historyTurns',
-      'maxOut',
-      'contextChars'
-    ] as const) {
-      expect(l[key]).toBeLessThan(n[key])
-      expect(n[key]).toBeLessThan(h[key])
-    }
-    expect([l.proactive, n.proactive, h.proactive]).toEqual([false, false, true])
-    expect([l.followups, n.followups, h.followups]).toEqual([false, false, true])
-    expect(l.askTier).toBe('extract') // the cheaper model for light use
-    expect(h.actionTier).toBe('chat')
-  })
-
-  it('falls back to normal for anything unknown', () => {
-    expect(profileFor(undefined).mode).toBe('normal')
-    expect(profileFor('turbo').mode).toBe('normal')
-    expect(profileFor('heavy').mode).toBe('heavy')
+describe('AI profile', () => {
+  it('is the generous setting: the larger model, lookups, follow-ups and a day brief', () => {
+    expect(AI_PROFILE.askTier).toBe('chat')
+    expect(AI_PROFILE.actionTier).toBe('chat')
+    expect(AI_PROFILE.agentSteps).toBeGreaterThanOrEqual(4)
+    expect(AI_PROFILE.followups).toBe(true)
+    expect(AI_PROFILE.proactive).toBe(true)
   })
 
   it('trims context to a budget at a natural edge and says so', () => {

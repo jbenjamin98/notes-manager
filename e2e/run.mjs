@@ -79,15 +79,41 @@ note(
   'Thoughts about the migration.'
 )
 
-// ---------------------------------------------------------------- fake Gemini
+// ---------------------------------------------------------------- fake OpenRouter (OpenAI dialect + sign-in)
 const seenPrompts = []
 const fake = createServer((req, res) => {
   let raw = ''
   req.on('data', (c) => (raw += c))
   req.on('end', () => {
+    const url = new URL(req.url, 'http://x')
+    // OAuth: the app "opens the browser" at /auth, which calls its local callback with a code.
+    if (url.pathname === '/auth') {
+      const cb = url.searchParams.get('callback_url')
+      fetch(`${cb}?code=e2e-code`).catch(() => undefined)
+      res.end('ok')
+      return
+    }
+    if (url.pathname === '/keys') {
+      res.setHeader('content-type', 'application/json')
+      res.end(JSON.stringify({ key: 'sk-or-e2e-fake-key' }))
+      return
+    }
+    if (url.pathname.endsWith('/models')) {
+      res.setHeader('content-type', 'application/json')
+      res.end(
+        JSON.stringify({
+          data: [
+            { id: 'anthropic/claude-sonnet-4.5', name: 'Claude Sonnet 4.5' },
+            { id: 'openai/gpt-4o-mini', name: 'GPT-4o mini' }
+          ]
+        })
+      )
+      return
+    }
     const body = JSON.parse(raw || '{}')
-    const user = body.contents?.[0]?.parts?.[0]?.text ?? ''
-    const sys = body.systemInstruction?.parts?.[0]?.text ?? ''
+    const msgs = body.messages ?? []
+    const user = msgs.filter((m) => m.role === 'user').at(-1)?.content ?? ''
+    const sys = msgs.find((m) => m.role === 'system')?.content ?? ''
     seenPrompts.push(user)
     const said = /They say: ([^\n]*)/.exec(user)?.[1] ?? ''
     const out = /You tag one line/.test(sys)
@@ -165,8 +191,8 @@ const fake = createServer((req, res) => {
     res.setHeader('content-type', 'application/json')
     res.end(
       JSON.stringify({
-        candidates: [{ content: { parts: [{ text: JSON.stringify(out) }] } }],
-        usageMetadata: {}
+        choices: [{ message: { content: JSON.stringify(out) } }],
+        usage: { prompt_tokens: 10, completion_tokens: 10 }
       })
     )
   })
@@ -251,9 +277,13 @@ await new Promise((r) => fakeScript.listen(0, '127.0.0.1', r))
 const env = {
   ...process.env,
   NM_VAULT: vault,
+  // No OS keyring on a headless Linux box: keep secrets unencrypted in the throw-away profile.
+  ...(process.platform === 'linux' ? { NM_E2E_PLAIN_SECRETS: '1' } : {}),
   NM_SHOW_CAPTURE: '1',
   NM_BRIDGE_BASE: `http://127.0.0.1:${fakeScript.address().port}`,
-  NM_LLM_GEMINI_URL: `http://127.0.0.1:${fake.address().port}/gemini`
+  NM_LLM_OPENROUTER_URL: `http://127.0.0.1:${fake.address().port}/api/v1`,
+  NM_OPENROUTER_AUTH_URL: `http://127.0.0.1:${fake.address().port}/auth`,
+  NM_OPENROUTER_EXCHANGE_URL: `http://127.0.0.1:${fake.address().port}/keys`
 }
 delete env.ELECTRON_RUN_AS_NODE // set by VS Code terminals; would make Electron run as plain Node
 const exe = join(
@@ -263,10 +293,26 @@ const exe = join(
   'dist',
   process.platform === 'win32' ? 'electron.exe' : 'electron'
 )
-const child = spawn(exe, [REPO, `--remote-debugging-port=${PORT}`, `--user-data-dir=${userData}`], {
-  env,
-  stdio: 'ignore'
-})
+// Running as root (containers, CI) needs --no-sandbox.
+const sandbox = process.getuid?.() === 0 ? ['--no-sandbox'] : []
+const child = spawn(
+  exe,
+  [
+    REPO,
+    ...sandbox,
+    // No GPU here: draw WebGL (the 3D view) in software.
+    '--use-gl=angle',
+    '--use-angle=swiftshader',
+    '--enable-unsafe-swiftshader',
+    '--ignore-gpu-blocklist',
+    `--remote-debugging-port=${PORT}`,
+    `--user-data-dir=${userData}`
+  ],
+  {
+    env,
+    stdio: 'ignore'
+  }
+)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 async function connect(match) {
@@ -303,7 +349,7 @@ async function connect(match) {
         const shot = async (name) => {
           const r = await Promise.race([
             send('Page.captureScreenshot', { format: 'png' }),
-            sleep(6000).then(() => null)
+            sleep(Number(process.env.NM_SHOT_MS || 6000)).then(() => null)
           ])
           if (r?.result?.data) writeFileSync(join(OUT, name), Buffer.from(r.result.data, 'base64'))
           else console.log('NOTE screenshot skipped (window hidden):', name)
@@ -343,6 +389,11 @@ try {
   )
     await sleep(500)
   await sleep(1500)
+  // Settings are grouped into tabs: General, Google and Mail, AI, Nudges and Capture, Advanced
+  const settingsTab = (label) =>
+    main.ev(
+      `[...document.querySelectorAll('nav[aria-label="Settings sections"] button')].find(b=>b.textContent.trim()===${JSON.stringify(label)})?.click()`
+    )
   const text = () => main.ev('document.body.innerText.replace(/\\s+/g," ")')
   const clickText = (t, sel = 'button') =>
     main.ev(
@@ -369,24 +420,24 @@ try {
     )
   )
   await main.shot('01b-guide-google.png')
-  // AI step: a pasted key is saved and checked without a button, and survives moving between steps
+  // AI step: Connect OpenRouter signs in (against the fake), and survives moving between steps
   const guideBtn = (label) =>
     main.ev(
       `[...document.querySelectorAll('[role=dialog][aria-label="Setup guide"] button')].find(b=>b.textContent.trim()===${JSON.stringify(label)})?.click()`
     )
   await guideBtn('Next')
   await sleep(500)
-  await main.ev(
-    setValue('input[aria-label="Google Gemini API key"]', 'AIza-fake-wizard-key-123456')
-  )
+  await main.ev(`document.querySelector('[role=dialog] [data-testid=connect-openrouter]').click()`)
   for (let i = 0; i < 30; i++) {
     if (await main.ev(`!!document.querySelector('[data-testid=ai-connected]')`)) break
     await sleep(200)
   }
   check(
-    'wizard saves and checks a pasted AI key on its own',
+    'wizard connects OpenRouter on its own',
     await main.ev(`!!document.querySelector('[data-testid=ai-connected]')`),
-    await main.ev(`document.querySelector('[data-testid=key-status]')?.textContent`)
+    await main.ev(
+      `document.querySelector('[role=dialog][aria-label="Setup guide"]').innerText.slice(-300).replace(/\\s+/g,' ')`
+    )
   )
   await main.shot('01c-guide-ai.png')
   await guideBtn('Back')
@@ -394,12 +445,12 @@ try {
   await guideBtn('Next')
   await sleep(600)
   check(
-    'the AI key is still shown as connected after leaving the step',
+    'OpenRouter is still shown as connected after leaving the step',
     await main.ev(
       `!!document.querySelector('[data-testid=ai-connected]') && document.querySelector('[data-testid=setup-checklist] [data-done=true]')!==null`
     )
   )
-  await main.ev(`window.api.invoke('llm:set-key',{provider:'gemini',key:''})`)
+  await main.ev(`window.api.invoke('llm:disconnect')`)
   await main.ev(
     `document.querySelector('[role=dialog][aria-label="Setup guide"]').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))`
   )
@@ -468,24 +519,25 @@ try {
     armed === 'true' &&
       (await main.ev(`document.querySelector('[data-testid=note-delete]')?.dataset.armed`)) ===
         'false' &&
-      (await main.ev(`!!document.querySelector('.cm-editor')`))
+      (await main.ev(`!!document.querySelector('.ProseMirror')`))
   )
   await main.ev(`document.querySelector('[data-testid=nav-back]')?.click()`)
   await sleep(800)
   check(
     'Back returns to the bucket you were in',
     (await text()).includes('› Navy NextMRO') &&
-      !(await main.ev(`!!document.querySelector('.cm-editor')`))
+      !(await main.ev(`!!document.querySelector('.ProseMirror')`))
   )
   // The Home button (tasks gauge, today at a glance) is always one click away
   await main.ev(`document.querySelector('[data-testid=nav-home]').click()`)
   await sleep(700)
   check(
     'the Home button opens the tasks gauge',
-    /tasks? (due or overdue|left today)/i.test(await text()) &&
+    /nothing due today|tasks? (due or overdue|left today)/i.test(await text()) &&
       (await main.ev(
         `document.querySelector('[data-testid=nav-home]').getAttribute('aria-current')`
-      )) === 'page'
+      )) === 'page',
+    (await text()).slice(0, 300)
   )
   // The sidebar tabs follow the page: nothing is highlighted on Home, the matching tab elsewhere
   const selectedTabs = () =>
@@ -550,77 +602,151 @@ try {
     'formatting toolbar is there',
     await main.ev(`!!document.querySelector('[role=toolbar][aria-label=Formatting]')`)
   )
-  await main.ev(
-    `(()=>{const c=document.querySelector('.cm-content');c.focus();document.execCommand('insertText',false,'Buy cake')})()`
-  )
+  // --- the editor: real rich text, Markdown on disk
+  const key = async (k, code, vk, text) => {
+    await main.send('Input.dispatchKeyEvent', {
+      type: 'keyDown',
+      key: k,
+      code,
+      windowsVirtualKeyCode: vk,
+      ...(text ? { text } : {})
+    })
+    await main.send('Input.dispatchKeyEvent', {
+      type: 'keyUp',
+      key: k,
+      code,
+      windowsVirtualKeyCode: vk
+    })
+  }
+  const enter = () => key('Enter', 'Enter', 13, '\r')
+  const typeText = (t) => main.send('Input.insertText', { text: t })
+  const noteFile = (needle) => {
+    const walk = (d) =>
+      readdirSync(d, { withFileTypes: true }).flatMap((e) =>
+        e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]
+      )
+    const f = walk(join(vault, 'notes')).find(
+      (x) => x.endsWith('.md') && readFileSync(x, 'utf8').includes(needle)
+    )
+    return f ? readFileSync(f, 'utf8') : ''
+  }
+  await main.ev(`document.querySelector('.ProseMirror').focus()`)
+  await typeText('Buy cake')
   await sleep(200)
   await main.ev(`document.querySelector('[aria-label="Task (checkbox)"]').click()`)
   await sleep(300)
-  await main.ev(`document.execCommand('insertParagraph')`)
-  await main.ev(`document.execCommand('insertText',false,'Plain line after')`)
+  await enter()
+  await enter() // an empty task item ends the list
+  await typeText('Plain line after')
   await sleep(300)
   check(
-    'live preview shows a real checkbox off the active line',
-    (await main.ev(`document.querySelectorAll('.cm-check').length`)) === 1
-  )
-  await main.ev(
-    `document.querySelector('.cm-content').dispatchEvent(new KeyboardEvent('keydown',{key:'End',bubbles:true}))`
-  )
-  check(
     'task button turns the line into a task with a real checkbox',
-    (await main.ev(`document.querySelector('.cm-content').innerText`)).includes('Buy cake')
+    (await main.ev(`document.querySelectorAll('li[data-type=taskItem] .nm-task-box').length`)) ===
+      1 && (await main.ev(`document.querySelector('.ProseMirror').innerText`)).includes('Buy cake')
   )
   await main.shot('03d-editor.png')
 
-  // Rich text (default) renders everything and hides the task id; Markdown shows the syntax
-  await sleep(1800) // autosave, then the indexer stamps the task with its ^id
+  // after autosave the indexer stamps the task with its id; the note shows it with a status tag
+  await sleep(2500)
+  const disk = noteFile('Buy cake')
   check(
-    'Rich text view shows no task id and no raw "- [ ]"',
+    'the note on disk is plain Markdown with the task id at the end of the line',
+    /^- \[ \] Buy cake \^t[a-z0-9]{6}$/m.test(disk) && !/\\\[ \\\]/.test(disk),
+    JSON.stringify(disk.slice(-120))
+  )
+  check(
+    'the task shows its status tag and id in the note',
     await main.ev(
-      `(()=>{const t=document.querySelector('.cm-content').innerText;return !/\\^[a-z0-9]{4,}/i.test(t) && !t.includes('- [ ]')})()`
+      `(()=>{const li=document.querySelector('li[data-type=taskItem]');return !!li && /^\\^t[a-z0-9]{6}$/.test(li.querySelector('.nm-task-id')?.textContent||'') && li.querySelector('select.nm-task-status')?.value==='todo'})()`
     )
   )
+  await main.shot('03e-editor-task-tag.png')
+  // changing the tag moves the task (the table), without touching the line
   await main.ev(
-    `[...document.querySelectorAll('[role=tab]')].find(b=>b.textContent.trim()==='Markdown').click()`
+    `(()=>{const s=document.querySelector('li[data-type=taskItem] select.nm-task-status');s.value='doing';s.dispatchEvent(new Event('change',{bubbles:true}))})()`
   )
-  await sleep(400)
+  await sleep(800)
+  const moved = JSON.parse(
+    await main.ev(
+      `window.api.invoke('tasks:list').then(r=>JSON.stringify(r.data.filter(t=>t.description==='Buy cake').map(t=>[t.stage,t.status])))`
+    )
+  )
   check(
-    'Markdown view shows the raw syntax',
-    (await main.ev(`document.querySelectorAll('.cm-check').length`)) === 0 &&
-      (await main.ev(`document.querySelector('.cm-content').innerText`)).includes('- [')
+    'the status tag in the note moves the task',
+    JSON.stringify(moved) === '[["doing","open"]]' &&
+      (await main.ev(
+        `document.querySelector('li[data-type=taskItem] select.nm-task-status').value`
+      )) === 'doing',
+    JSON.stringify(moved)
   )
-  await main.shot('03e-editor-markdown.png')
-  await main.ev(keydown('M', true, true))
-  await sleep(400)
+  // ticking the box writes [x] to the note
+  await main.ev(`document.querySelector('li[data-type=taskItem] .nm-task-box').click()`)
+  await sleep(2500)
   check(
-    'Ctrl+Shift+M flips back to Rich text',
-    (await main.ev(`document.querySelectorAll('.cm-check').length`)) === 1
+    'ticking the checkbox writes [x] to the note',
+    /^- \[x\] Buy cake \^t/m.test(noteFile('Buy cake'))
   )
-  // typing at the end of a task line in Rich text keeps the hidden id at the end
-  await main.ev(
-    `(()=>{const l=[...document.querySelectorAll('.cm-line')].find(x=>x.innerText.includes('Buy cake'));const r=document.createRange();r.selectNodeContents(l);r.collapse(false);const g=getSelection();g.removeAllRanges();g.addRange(r);document.querySelector('.cm-content').focus();document.execCommand('insertText',false,' more')})()`
-  )
+  await main.ev(`document.querySelector('li[data-type=taskItem] .nm-task-box').click()`)
   await sleep(300)
+  // typing at the end of a task keeps the id after the text
   await main.ev(
-    `[...document.querySelectorAll('[role=tab]')].find(b=>b.textContent.trim()==='Markdown').click()`
+    `(()=>{const b=document.querySelector('li[data-type=taskItem] .nm-task-body');const r=document.createRange();r.selectNodeContents(b.querySelector('p'));r.collapse(false);const g=getSelection();g.removeAllRanges();g.addRange(r);document.querySelector('.ProseMirror').focus()})()`
   )
-  await sleep(300)
+  await typeText(' more')
+  await sleep(2500)
   check(
     'typing at the end of a task keeps its id after the text',
-    /Buy cake more\s+\^[a-z0-9]{4,}/i.test(
-      await main.ev(`document.querySelector('.cm-content').innerText`)
-    )
+    /^- \[ \] Buy cake more \^t[a-z0-9]{6}$/m.test(noteFile('Buy cake'))
   )
-  await main.ev(keydown('M', true, true))
-  await sleep(300)
-  // a pasted Google Doc address becomes a chip
+  // a table from the toolbar, with row tools while the cursor is in it
   await main.ev(
-    `(()=>{const l=[...document.querySelectorAll('.cm-line')].find(x=>x.innerText.includes('Plain line after'));const r=document.createRange();r.selectNodeContents(l);r.collapse(false);const g=getSelection();g.removeAllRanges();g.addRange(r);document.querySelector('.cm-content').focus();document.execCommand('insertText',false,' https://docs.google.com/document/d/1AbCdEf/edit')})()`
+    `(()=>{const p=[...document.querySelectorAll('.ProseMirror > p')].find(x=>x.innerText.includes('Plain line after'));const r=document.createRange();r.selectNodeContents(p);r.collapse(false);const g=getSelection();g.removeAllRanges();g.addRange(r);document.querySelector('.ProseMirror').focus()})()`
   )
+  await main.ev(`document.querySelector('[aria-label="Table"]').click()`)
   await sleep(400)
   check(
-    'a pasted Google Doc address shows as a chip',
-    await main.ev(`document.querySelectorAll('.cm-drive-chip').length === 1`)
+    'the table button inserts a table and shows row and column tools',
+    (await main.ev(`document.querySelectorAll('.ProseMirror table tr').length`)) === 3 &&
+      (await main.ev(`!!document.querySelector('[aria-label="Add row below"]')`))
+  )
+  await main.ev(`document.querySelector('[aria-label="Add row below"]').click()`)
+  await sleep(300)
+  await typeText('Owner')
+  await sleep(2500)
+  check(
+    'the table is saved as a Markdown table',
+    /^\| .* \|$/m.test(noteFile('Buy cake')) &&
+      /^\| ---/m.test(noteFile('Buy cake')) &&
+      (await main.ev(`document.querySelectorAll('.ProseMirror table tr').length`)) === 4,
+    JSON.stringify(noteFile('Buy cake').slice(-250))
+  )
+  await main.shot('03f-editor-table.png')
+  // a pasted image is stored in the vault and referenced by a relative path
+  await main.ev(
+    `(()=>{const png=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='),c=>c.charCodeAt(0));const dt=new DataTransfer();dt.items.add(new File([png],'shot.png',{type:'image/png'}));const el=document.querySelector('.ProseMirror');el.focus();el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:dt,bubbles:true,cancelable:true}))})()`
+  )
+  await sleep(2500)
+  check(
+    'a pasted image is shown and stored in the vault',
+    (await main.ev(
+      `[...document.querySelectorAll('.ProseMirror img')].some(i=>i.src.startsWith('nm-asset://vault/attachments/'))`
+    )) &&
+      readdirSync(join(vault, 'attachments')).some((f) => f.endsWith('shot.png')) &&
+      /!\[shot\]\(\.\.\/\.\.\/attachments\/[^)]*shot\.png\)/.test(noteFile('Buy cake'))
+  )
+  await sleep(500)
+  check(
+    'the saved image loads through the app protocol',
+    await main.ev(
+      `new Promise(r=>{const i=document.querySelector('.ProseMirror img');if(i.complete&&i.naturalWidth>0)return r(true);i.onload=()=>r(true);i.onerror=()=>r(false)})`
+    )
+  )
+  // a pasted Google Doc address becomes a link chip
+  await typeText(' https://docs.google.com/document/d/1AbCdEf/edit ')
+  await sleep(400)
+  check(
+    'a typed Google Doc address becomes a link',
+    await main.ev(`!!document.querySelector('.ProseMirror a[href*="docs.google.com/document"]')`)
   )
 
   // entities: categories, duplicates, merge
@@ -819,9 +945,7 @@ try {
   await sleep(500)
 
   // ---- Auto-tagging: the missing @ and # are written as you type (real key presses)
-  await main.ev(
-    `window.api.invoke('llm:set-key',{provider:'gemini',key:'AIza-fake-test-key-123456'})`
-  )
+  await main.ev(`window.api.invoke('llm:connect')`)
   await main.ev(
     `window.api.invoke('entities:upsert',{category:'person',name:'Matt Rowe',aliases:['Matt']})`
   )
@@ -862,7 +986,7 @@ try {
       await sleep(25)
     }
   }
-  await main.ev(`document.querySelector('.cm-content').focus()`)
+  await main.ev(`document.querySelector('.ProseMirror').focus()`)
   await main.send('Input.dispatchKeyEvent', {
     type: 'rawKeyDown',
     key: 'End',
@@ -879,7 +1003,7 @@ try {
   })
   await typeKeys('\nTell Matt he likes cats ')
   await sleep(500)
-  const edText = () => main.ev(`document.querySelector('.cm-content').innerText`)
+  const edText = () => main.ev(`document.querySelector('.ProseMirror').innerText`)
   check(
     'typing "Tell Matt he likes cats " writes "Tell @Matt he likes #cats"',
     (await edText()).includes('Tell @Matt he likes #cats'),
@@ -927,14 +1051,14 @@ try {
   )
   // A weak guess ("with Zorblax") is a maybe-tag: dotted underline, Tab writes it, nothing changes by itself
   await typeKeys('\nWe met with Zorblax yesterday.')
-  for (let i = 0; i < 25 && !(await main.ev(`!!document.querySelector('.cm-maybe-tag')`)); i++)
+  for (let i = 0; i < 25 && !(await main.ev(`!!document.querySelector('.nm-maybe-tag')`)); i++)
     await sleep(250)
   check(
     'a weak guess is offered as a maybe-tag and is not written for you',
-    (await main.ev(`!!document.querySelector('.cm-maybe-tag')`)) &&
+    (await main.ev(`!!document.querySelector('.nm-maybe-tag')`)) &&
       !(await edText()).includes('@Zorblax'),
     JSON.stringify([
-      await main.ev(`document.querySelectorAll('.cm-maybe-tag').length`),
+      await main.ev(`document.querySelectorAll('.nm-maybe-tag').length`),
       (await edText()).slice(-90)
     ])
   )
@@ -1019,6 +1143,8 @@ try {
   // Settings has the controls
   await main.ev(`document.querySelector('button[aria-label=Settings]').click()`)
   await sleep(700)
+  await settingsTab('AI')
+  await sleep(300)
   check(
     'Settings has Auto-Tagging with a never-tag list',
     (await text()).includes('Tag names and topics as I type') &&
@@ -1028,6 +1154,23 @@ try {
     'Tag health counts the tags you kept and took off',
     await main.ev(
       `(()=>{const t=document.querySelector('[data-testid=tag-health-summary]')?.innerText ?? '';return /automatic tags kept/.test(t) && /taken off/.test(t)})()`
+    )
+  )
+  // Writing style: edit the guide, save it, and it is kept in the vault.
+  await main.ev(
+    setValue(
+      'textarea[aria-label="Writing style guide"]',
+      'Short and dry. No exclamation marks.',
+      'HTMLTextAreaElement'
+    )
+  )
+  await sleep(200)
+  await clickText('Save Changes')
+  await sleep(600)
+  check(
+    'the writing style guide is saved and used',
+    await main.ev(
+      `window.api.invoke('voice:get').then(r => r.ok && r.data.guide === 'Short and dry. No exclamation marks.')`
     )
   )
   await main.ev(`document.querySelector('button[aria-label=Settings]').click()`)
@@ -1079,13 +1222,13 @@ try {
 
   // Tasks dashboard: calendar, open tasks and the Action Center with scored mail
   await main.ev(
-    `[...document.querySelectorAll('[role=navigation][aria-label=Tasks] button')].find(b=>b.textContent.trim().startsWith('Overview'))?.click()`
+    `[...document.querySelectorAll('[role=navigation][aria-label=Tasks] button')].find(b=>b.textContent.trim().startsWith('All Tasks'))?.click()`
   )
   await sleep(600)
   check(
-    'the Dashboard has a calendar, a compact open-task list and an Action Center',
+    'the Tasks page has the task list beside a calendar and an Action Center',
     await main.ev(
-      `!!document.querySelector('[data-testid=tasks-dashboard] [data-testid=panel-calendar]') && !!document.querySelector('[data-testid=tasks-compact]') && !document.querySelector('[data-testid=tasks-search]') && !!document.querySelector('[data-testid=action-center]')`
+      `!!document.querySelector('[data-testid=tasks-dashboard] [data-testid=panel-calendar]') && !!document.querySelector('[data-testid=tasks-search]') && !!document.querySelector('[data-testid=action-center]')`
     )
   )
   check(
@@ -1316,15 +1459,112 @@ try {
     !(await text()).includes('Cutover moves to Dec 4')
   )
   await main.shot('07-inbox.png')
+  // A run of the intake files the seeded chat decision into a note on its own.
+  await main.ev(`window.api.invoke('inbox:refresh')`)
   await main.ev(`document.querySelector('[data-testid=ac-section-facts]')?.click()`)
-  await sleep(1000)
+  await sleep(1500)
   check(
-    'Decisions & Facts lists the decision to keep or mark not pertinent',
+    'a decision from chat is filed on its own, marked Auto, with Looks right and Undo',
     await main.ev(
-      `(()=>{const t=document.querySelector('[data-testid=facts-page]')?.innerText ?? '';return t.includes('Cutover moves to Dec 4') && t.includes('Not pertinent')})()`
+      `(()=>{const t=document.querySelector('[data-testid=filed-auto]')?.innerText ?? '';return t.includes('Cutover moves to Dec 4') && t.includes('Auto') && t.includes('Looks right') && t.includes('Undo')})()`
     )
   )
   await main.shot('07b-facts.png')
+  // The 3D world is a menu item: full window, back button, island / library / timeline.
+  check(
+    'the Action Center has no 3D toggle any more',
+    await main.ev(`!document.querySelector('[data-testid=ac-view-3d]')`)
+  )
+  await main.ev(`document.querySelector('[data-testid=nav-world]')?.click()`)
+  for (
+    let i = 0;
+    i < 60 && !(await main.ev(`!!document.querySelector('[data-testid=world-app] canvas')`));
+    i++
+  )
+    await sleep(250)
+  check(
+    'the 3D world opens full window from the menu',
+    await main.ev(
+      `(()=>{const w=document.querySelector('[data-testid=world-app]');if(!w||!w.querySelector('canvas'))return false;const r=w.getBoundingClientRect();return r.width>=innerWidth-2&&r.height>=innerHeight-2})()`
+    )
+  )
+  await sleep(3000)
+  await main.shot('07c-world.png')
+  // Mailbox: text dropped on the world opens the slot; sending files it and closes it.
+  await main.ev(`(() => {
+    const dt = new DataTransfer(); dt.setData('text/plain', 'Mailbox e2e: call the vendor back')
+    document.querySelector('[data-testid=world-app]')?.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }))
+  })()`)
+  await sleep(500)
+  check(
+    'dropping text on the world opens the mailbox with that text as a task',
+    await main.ev(
+      `document.querySelector('[data-testid=mailbox-text]')?.value === 'Mailbox e2e: call the vendor back' && document.querySelector('[data-testid=mailbox-capture] [aria-pressed=true]')?.textContent === 'Task'`
+    )
+  )
+  await main.ev(`document.querySelector('[data-testid=mailbox-send]')?.click()`)
+  await sleep(2200)
+  await main.ev(
+    `document.querySelector('[data-testid=mailbox-panel] [aria-label="Close mailbox"]')?.click()`
+  )
+  await sleep(300)
+  check(
+    'sending it files it and closes the mailbox',
+    await main.ev(`!document.querySelector('[data-testid=mailbox-capture]')`)
+  )
+  // The camera goes to the quest board and to the stars above the island.
+  await main.ev(`document.querySelector('[data-testid=world-look-board]')?.click()`)
+  await sleep(2500)
+  await main.shot('07d-quest-board.png')
+  await main.ev(`document.querySelector('[data-testid=world-look-stars]')?.click()`)
+  await sleep(2500)
+  check(
+    'the relationships float above the island, with their controls when you look up',
+    await main.ev(`!!document.querySelector('[data-testid=relations-find]')`)
+  )
+  await main.shot('07e-constellation.png')
+  // The avatar's chat docks at the side.
+  await main.ev(
+    `[...document.querySelectorAll('[data-testid=world-app] button')].find(b=>b.textContent==='Talk')?.click()`
+  )
+  await sleep(2500)
+  check(
+    'the Co-Pilot chat opens in a docked panel',
+    await main.ev(`!!document.querySelector('[data-testid=agent-chat]')`)
+  )
+  await main.shot('07f-chat.png')
+  await main.ev(
+    `document.querySelector('[data-testid=agent-chat] [aria-label="Close chat"]')?.click()`
+  )
+  // Library and timeline.
+  await main.ev(`document.querySelector('[data-testid=world-go-library]')?.click()`)
+  await sleep(3500)
+  check(
+    'the library opens, with a way back',
+    await main.ev(
+      `document.querySelector('[data-testid=world-back]')?.textContent?.includes('island') === true`
+    )
+  )
+  await main.shot('07g-library.png')
+  await main.ev(`document.querySelector('[data-testid=world-back]')?.click()`)
+  await sleep(1500)
+  await main.ev(`document.querySelector('[data-testid=world-go-timeline]')?.click()`)
+  await sleep(3500)
+  check(
+    'the timeline opens with its slider',
+    await main.ev(`!!document.querySelector('[data-testid=timeline-slider]')`)
+  )
+  await main.shot('07h-timeline.png')
+  await main.ev(`document.querySelector('[data-testid=world-back]')?.click()`)
+  await sleep(1500)
+  await main.ev(`document.querySelector('[data-testid=world-back]')?.click()`)
+  await sleep(800)
+  check(
+    'Back returns to the normal viewer',
+    await main.ev(
+      `!document.querySelector('[data-testid=world-app]') && !!document.querySelector('[data-testid=ac-section-facts]')`
+    )
+  )
   // The Email and Chat lists are sections of the same page (no orphaned pages).
   for (const [id, label] of [
     ['mail', 'Email'],
@@ -1372,10 +1612,8 @@ try {
     if (used <= 1) break
     await sleep(1000)
   }
-  // Co-Pilot (fake Gemini)
-  await main.ev(
-    `window.api.invoke('llm:set-key',{provider:'gemini',key:'AIza-fake-test-key-123456'})`
-  )
+  // Co-Pilot (fake OpenRouter)
+  await main.ev(`window.api.invoke('llm:connect')`)
   await main.ev(keydown('j', true))
   await sleep(500)
   const send = async (t) => {
@@ -1434,19 +1672,11 @@ try {
   )
   await main.shot('05-copilot.png')
 
-  // AI modes, follow-ups, one-click actions on a note
-  await main.ev(
-    `[...document.querySelectorAll('[role=radiogroup][aria-label="AI usage"] button')].find(b=>b.textContent.trim()==='Detailed').click()`
-  )
-  await sleep(700)
-  check(
-    'mode switch saves Heavy',
-    (await main.ev(`window.api.invoke('settings:get').then(r=>r.data.llm.mode)`)) === 'heavy'
-  )
+  // Follow-ups and one-click actions on a note (one AI profile: no usage modes)
   await send('When is the cutover moving?')
   await sleep(1500)
   check(
-    'Heavy suggests follow-up questions',
+    'answers suggest follow-up questions',
     await main.ev(
       `[...document.querySelectorAll('aside button')].some(b=>b.textContent.includes('Who owns the firewall work'))`
     )
@@ -1477,7 +1707,7 @@ try {
       !(await text()).includes('Quick answer on your computer')
   )
   // Without a working AI key the same chip falls back to the on-computer answer, with an AI redo button
-  await main.ev(`window.api.invoke('llm:set-key',{provider:'gemini',key:''})`)
+  await main.ev(`window.api.invoke('llm:disconnect')`)
   await sleep(500)
   await main.ev(`document.querySelector('button[aria-label^="Close Co-Pilot"]').click()`)
   await sleep(300)
@@ -1492,9 +1722,7 @@ try {
     (await text()).includes('Quick answer on your computer') &&
       (await text()).includes('Polish With AI')
   )
-  await main.ev(
-    `window.api.invoke('llm:set-key',{provider:'gemini',key:'AIza-fake-test-key-123456'})`
-  )
+  await main.ev(`window.api.invoke('llm:connect')`)
   await sleep(500)
   await main.ev(
     `[...document.querySelectorAll('[aria-label="Quick actions"] button')].find(b=>b.textContent.includes('Draft follow-up')).click()`
@@ -1548,11 +1776,16 @@ try {
   )
   await main.ev(`document.querySelector('button[aria-label=Settings]').click()`)
   await sleep(700)
-  const s = await text()
+  let s = await text()
+  await settingsTab('Advanced')
+  await sleep(300)
+  s += await text()
   check(
     'settings has time zone, backup, diagnostics',
     ['Time Zone', 'Back Up My Notes', 'Copy Diagnostics'].every((x) => s.includes(x))
   )
+  await settingsTab('Google and Mail')
+  await sleep(300)
   check(
     'settings has the Google private-script setup and health',
     (await text()).includes('private script') && (await text()).includes('Meeting notes')
@@ -1655,7 +1888,7 @@ try {
   check(
     'settings has a section list, not a box of tags',
     await main.ev(
-      `(()=>{const n=[...document.querySelectorAll('nav[aria-label="Settings sections"]')];return n.length>0 && !!document.querySelector('nav[aria-label="Settings sections"] [aria-current=location]')})()`
+      `(()=>{const n=[...document.querySelectorAll('nav[aria-label="Settings sections"]')];return n.length>0 && !!document.querySelector('nav[aria-label="Settings sections"] [aria-current=page]')})()`
     )
   )
   await main.ev(
@@ -1722,7 +1955,7 @@ try {
   await sleep(800)
   check(
     'Back returns to the previous screen',
-    /Back to/.test(backText) && !(await main.ev(`!!document.querySelector('.cm-editor')`)),
+    /Back to/.test(backText) && !(await main.ev(`!!document.querySelector('.ProseMirror')`)),
     backText
   )
   await main.shot('10-back.png')

@@ -18,9 +18,9 @@ const msg = (o: Partial<ChatIn> & { id: string }): ChatIn => ({
 })
 
 describe('chat ingest', () => {
-  it('defaults: DMs and groups tracked, spaces mentions-only', () => {
+  it('defaults: only DMs are followed in full; groups and spaces by mention', () => {
     expect(effectiveMode('dm', 'auto')).toBe('track')
-    expect(effectiveMode('group', 'auto')).toBe('track')
+    expect(effectiveMode('group', 'auto')).toBe('mentions')
     expect(effectiveMode('space', 'auto')).toBe('mentions')
     expect(effectiveMode('space', 'ignore')).toBe('ignore')
   })

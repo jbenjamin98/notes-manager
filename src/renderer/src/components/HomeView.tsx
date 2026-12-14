@@ -6,7 +6,6 @@ import { greetingFor } from '../ambient'
 import { streakOf } from '@shared/streak'
 import { fmtTime, todayIso, wall } from '../format'
 import { useNow } from '../hooks'
-import { useAiMode } from '../aiMode'
 import { useCountUp } from '../countUp'
 
 function Ring({
@@ -83,7 +82,6 @@ export default function HomeView({
   const now = useNow(30_000)
   const [name, setName] = useState('')
   const [hours, setHours] = useState({ start: '08:00', end: '18:00' })
-  const [aiMode] = useAiMode()
   const [brief, setBrief] = useState<string | null>(null)
   // Nothing connected yet: say so, and offer the next step right here.
   const [unconnected, setUnconnected] = useState(false)
@@ -104,9 +102,8 @@ export default function HomeView({
       .then((r) => r.ok && setUnconnected(r.data.rows.every((x) => x.source === 'none')))
   }, [])
 
-  // Heavy mode does the thinking for you: a short brief of the day appears without asking.
+  // The AI does the thinking for you: a short brief of the day appears without asking.
   useEffect(() => {
-    if (aiMode !== 'heavy') return
     let alive = true
     void window.api.invoke('assistant:action', { kind: 'day-brief', ephemeral: true }).then((r) => {
       const m = r.ok ? r.data.find((x) => x.role === 'assistant') : null
@@ -115,7 +112,7 @@ export default function HomeView({
     return () => {
       alive = false
     }
-  }, [aiMode])
+  }, [])
 
   useEffect(() => {
     void window.api.invoke('settings:get').then((r) => {
@@ -286,7 +283,7 @@ export default function HomeView({
         )
       })()}
 
-      {aiMode === 'heavy' && brief && (
+      {brief && (
         <div className="msg-in max-w-md rounded-2xl border border-line bg-surface px-4 py-3 text-left text-sm whitespace-pre-wrap">
           <div className="mb-1 text-xs font-semibold tracking-wide text-muted uppercase">
             <SparkleIcon width={12} height={12} className="mr-1 inline" /> Today’s brief

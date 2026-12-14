@@ -70,11 +70,14 @@ export const SettingsSchema = z.object({
     }),
   assistant: z
     .object({
-      persona: z.enum(['nova', 'pip', 'sage', 'rook']).default('nova'),
+      /** Kept for old settings files: there is one Co-Pilot now (the owner's avatar). */
+      persona: z.string().default('me'),
+      /** People, folders or words the writing style is never learned from. */
+      styleExclude: z.array(z.string().max(80)).max(50).default([]),
       /** The assistant messages you on its own (brief, meeting heads-up, overdue, reply owed, wrap-up). */
       proactive: z.boolean().default(true)
     })
-    .default({ persona: 'nova', proactive: true }),
+    .default({ persona: 'me', styleExclude: [], proactive: true }),
   /** Writing the missing @ and # into what you type. */
   autoTag: z
     .object({
@@ -101,25 +104,12 @@ export const SettingsSchema = z.object({
   llm: z
     .object({
       enabled: z.boolean().default(true),
-      /** Optional model-name overrides (free-tier model names change). */
+      /** Optional OpenRouter model overrides per tier (extract = background, chat = Co-Pilot). */
       models: z.record(z.string(), z.record(z.string(), z.string())).default({}),
-      /** How much AI to use: light (fewest tokens), normal, or heavy (most thorough). */
-      mode: z.enum(['light', 'normal', 'heavy']).default('normal'),
-      /** Most tokens the app may spend per day (0 = no limit). */
-      dailyTokenBudget: z.number().int().min(0).max(5_000_000).default(60_000),
-      /** Providers switched off by the user (their keys stay saved). */
-      disabled: z.array(z.string()).default([]),
-      /** Provider preference order; providers not listed follow in the default order. */
-      order: z.array(z.string()).default([])
+      /** Most tokens the app may spend per day (0 = no limit, the default). */
+      dailyTokenBudget: z.number().int().min(0).max(50_000_000).default(0)
     })
-    .default({
-      enabled: true,
-      models: {},
-      mode: 'normal',
-      dailyTokenBudget: 60_000,
-      disabled: [],
-      order: []
-    })
+    .default({ enabled: true, models: {}, dailyTokenBudget: 0 })
 })
 export type Settings = z.infer<typeof SettingsSchema>
 
@@ -306,17 +296,23 @@ const TaskRow = z.object({
   due: z.string().nullable(),
   priority: z.enum(['High', 'Medium', 'Low']).nullable(),
   estMinutes: z.number().nullable(),
-  status: z.enum(['open', 'completed']),
+  status: z.enum(['open', 'completed', 'canceled']),
+  /** Board column while open (done is [x], canceled is [-]). */
+  stage: z.enum(['todo', 'doing', 'review', 'blocked']).default('todo'),
   /** Owner / due date were detected from the wording, not typed. */
   autoOwner: z.boolean(),
   autoDue: z.boolean(),
   /** The insight this task came from, and a readable name for it ("Chat · Priya · Nov 14"). */
   sourceId: z.string().nullable().default(null),
-  sourceLabel: z.string().nullable().default(null)
+  sourceLabel: z.string().nullable().default(null),
+  /** People the task is related to (who you owe it to, or who it is about). */
+  people: z.array(z.string()).optional()
 })
 export type TaskRow = z.infer<typeof TaskRow>
 
 const TaskItem = TaskRow.extend({
+  /** How many comments the task has. */
+  comments: z.number().optional(),
   since: z.string(),
   completedAt: z.string().nullable(),
   notePath: z.string(),
@@ -550,19 +546,18 @@ const ChatMessage = z.object({
 })
 export type ChatMessage = z.infer<typeof ChatMessage>
 
-export const ProviderIdSchema = z.enum(['gemini', 'groq', 'openai', 'anthropic', 'openrouter'])
+export const ProviderIdSchema = z.enum(['openrouter'])
 export type ProviderIdName = z.infer<typeof ProviderIdSchema>
 
 const LlmProviderStatus = z.object({
   id: ProviderIdSchema,
   label: z.string(),
   blurb: z.string(),
-  keyUrl: z.string(),
-  /** Billed to the user's own account. */
-  paid: z.boolean(),
+  /** Where to manage the connected key and credit. */
+  manageUrl: z.string(),
+  /** Signed in (a key from the OpenRouter sign-in is stored). */
   hasKey: z.boolean(),
-  enabled: z.boolean(),
-  state: z.enum(['ready', 'cooldown', 'auth-failed', 'no-key', 'disabled']),
+  state: z.enum(['ready', 'cooldown', 'auth-failed', 'no-key']),
   until: z.number().nullable(),
   lastError: z.string().nullable(),
   models: z.object({ extract: z.string(), chat: z.string() }),
@@ -798,11 +793,58 @@ export const InsightItem = z.object({
 })
 export type InsightItem = z.infer<typeof InsightItem>
 
+/** Knowledge from email and chat that was filed into a note without review. */
+export const FiledItem = z.object({
+  id: z.string(),
+  kind: z.string(),
+  text: z.string(),
+  sourceLabel: z.string(),
+  filedAt: z.string(),
+  path: z.string(),
+  /** pending: still marked Auto in the note; reviewed: the mark was cleared. */
+  state: z.enum(['pending', 'reviewed'])
+})
+export type FiledItem = z.infer<typeof FiledItem>
+
 const NotePath = z.object({ path: z.string() })
 const NoteContent = z.object({ content: z.string(), hash: z.string() })
 const SaveResult = z.object({ ok: z.boolean(), content: z.string(), hash: z.string() })
 
 /** channel -> { input schema, output schema }. Add new IPC here first. */
+const RelationInfo = z.object({
+  a: z.string(),
+  b: z.string(),
+  kind: z.string(),
+  label: z.string(),
+  dir: z.enum(['ab', 'ba', 'both']),
+  status: z.enum(['proposed', 'confirmed', 'rejected']),
+  confidence: z.number(),
+  evidence: z.string()
+})
+export const RelationGraph = z.object({
+  nodes: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      category: z.string(),
+      notes: z.number(),
+      lastSeen: z.string().nullable()
+    })
+  ),
+  edges: z.array(
+    z.object({
+      a: z.string(),
+      b: z.string(),
+      support: z.number(),
+      dates: z.array(z.string()),
+      relation: RelationInfo.nullable()
+    })
+  ),
+  from: z.string().nullable(),
+  to: z.string().nullable(),
+  proposed: z.number()
+})
+
 export const contract = {
   'app:info': { input: z.void(), output: AppInfo },
   'settings:get': { input: z.void(), output: SettingsSchema },
@@ -878,6 +920,37 @@ export const contract = {
     input: z.object({ path: z.string(), line: z.string() }),
     output: z.boolean()
   },
+  /** Change a task's priority and/or board column (stage 'done' ticks it). */
+  'tasks:update': {
+    input: z.object({
+      id: z.string(),
+      priority: z.enum(['High', 'Medium', 'Low']).nullable().optional(),
+      stage: z.enum(['todo', 'doing', 'review', 'blocked', 'done', 'canceled']).optional(),
+      due: z
+        .string()
+        .regex(/^\d{4}-\d{2}-\d{2}$/)
+        .nullable()
+        .optional(),
+      people: z.array(z.string().min(1).max(80)).max(20).optional(),
+      description: z.string().optional()
+    }),
+    output: z.boolean()
+  },
+  /** Comments and history of one task, oldest first. */
+  'tasks:detail': {
+    input: z.object({ id: z.string() }),
+    output: z.object({
+      comments: z.array(z.object({ id: z.number(), ts: z.string(), body: z.string() })),
+      events: z.array(
+        z.object({ id: z.number(), ts: z.string(), kind: z.string(), detail: z.string() })
+      )
+    })
+  },
+  'tasks:comment-add': {
+    input: z.object({ id: z.string(), body: z.string().min(1).max(10000) }),
+    output: z.object({ id: z.number(), ts: z.string(), body: z.string() }).nullable()
+  },
+  'tasks:comment-delete': { input: z.object({ commentId: z.number() }), output: z.boolean() },
   'tasks:set-due': {
     input: z.object({
       id: z.string(),
@@ -1080,6 +1153,15 @@ export const contract = {
   'notes:force-save': {
     input: z.object({ path: z.string(), content: z.string() }),
     output: SaveResult
+  },
+  /** Store a pasted or dropped image in the vault (base64 data); returns its vault path. */
+  'attachments:save': {
+    input: z.object({
+      name: z.string().max(200),
+      mime: z.string().max(100),
+      data: z.string().max(40_000_000)
+    }),
+    output: z.object({ path: z.string() })
   },
   'notes:create': {
     input: z.object({
@@ -1302,6 +1384,39 @@ export const contract = {
     output: z.object({ path: z.string().nullable() })
   },
   'inbox:refresh': { input: z.void(), output: z.object({ added: z.number() }) },
+  'voice:get': {
+    input: z.void(),
+    output: z.object({ guide: z.string(), updatedAt: z.string().nullable() })
+  },
+  'voice:learn': {
+    input: z.void(),
+    output: z.object({
+      ok: z.boolean(),
+      message: z.string(),
+      guide: z.string(),
+      counts: z.object({ email: z.number(), chat: z.number(), notes: z.number() })
+    })
+  },
+  'voice:save': { input: z.object({ guide: z.string().max(1800) }), output: z.null() },
+  'relations:graph': { input: z.void(), output: RelationGraph },
+  'relations:analyze': {
+    input: z.void(),
+    output: z.object({ ok: z.boolean(), message: z.string(), proposed: z.number() })
+  },
+  'relations:decide': {
+    input: z.object({
+      a: z.string(),
+      b: z.string(),
+      decision: z.enum(['confirm', 'reject']),
+      kind: z.string().max(40).optional(),
+      label: z.string().max(60).optional(),
+      dir: z.enum(['ab', 'ba', 'both']).optional()
+    }),
+    output: z.null()
+  },
+  'inbox:filed': { input: z.void(), output: z.array(FiledItem) },
+  'inbox:filed-reviewed': { input: z.object({ id: z.string() }), output: z.null() },
+  'inbox:filed-undo': { input: z.object({ id: z.string() }), output: z.null() },
   'insights:for-entity': { input: z.object({ name: z.string() }), output: z.array(InsightItem) },
   'chat:overview': { input: z.void(), output: ChatOverview },
   'chat:feedback': {
@@ -1367,9 +1482,14 @@ export const contract = {
   },
   'assistant:clear': { input: z.void(), output: z.null() },
   'llm:status': { input: z.void(), output: LlmStatus },
-  'llm:set-key': {
-    input: z.object({ provider: ProviderIdSchema, key: z.string().max(300) }),
-    output: LlmStatus
+  /** Sign in to OpenRouter in the browser (resolves when the key is saved). */
+  'llm:connect': { input: z.void(), output: LlmStatus },
+  'llm:cancel-connect': { input: z.void(), output: z.null() },
+  'llm:disconnect': { input: z.void(), output: LlmStatus },
+  /** OpenRouter's model list, for the model pickers. */
+  'llm:models': {
+    input: z.void(),
+    output: z.array(z.object({ id: z.string(), name: z.string() }))
   },
   'capture:hide': { input: z.void(), output: z.null() },
   /** The capture window grows with the text (height in CSS pixels, clamped in main). */
@@ -1400,16 +1520,13 @@ export const contract = {
   },
   'llm:configure': {
     input: z.object({
-      provider: ProviderIdSchema,
-      enabled: z.boolean().optional(),
-      move: z.enum(['up', 'down']).optional(),
       /** Empty string clears an override. */
-      models: z.object({ extract: z.string().max(120), chat: z.string().max(120) }).optional()
+      models: z.object({ extract: z.string().max(120), chat: z.string().max(120) })
     }),
     output: LlmStatus
   },
   'llm:test': {
-    input: z.object({ provider: ProviderIdSchema.optional() }),
+    input: z.void(),
     output: z.object({ ok: z.boolean(), message: z.string() })
   }
 } as const satisfies Record<InvokeChannel, { input: z.ZodType; output: z.ZodType }>
@@ -1451,3 +1568,5 @@ export interface Api {
   ): Promise<Result<Output<C>>>
   on<E extends EventChannel>(event: E, listener: (payload: EventPayload<E>) => void): () => void
 }
+
+export type RelationGraph = z.infer<typeof RelationGraph>

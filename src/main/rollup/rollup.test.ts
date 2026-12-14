@@ -59,13 +59,13 @@ describe('weekly rollup', () => {
       expect(r.notes.map((n) => n.title)).toEqual(['Navy sync']) // last month's note is out
       expect(r.accounts).toEqual([{ account: 'Navy', notes: 1 }])
       expect(r.completed.map((t) => t.description)).toEqual(['Send the deck'])
-      expect(r.overdue.map((t) => t.description)).toEqual([]) // Fix firewall is Sarah's, not mine
-      expect(r.waitingOn).toEqual([{ owner: 'Sarah Chen', count: 1 }])
+      expect(r.overdue.map((t) => t.description)).toEqual(['Fix firewall']) // every task is mine; Sarah is just related
+      expect(r.waitingOn).toEqual([])
       expect(r.comingUp.map((t) => t.description)).toEqual(['Plan cutover'])
       expect(r.people.map((p) => p.name)).toContain('Sarah Chen')
       const md = rollupMarkdown(r)
       expect(md).toContain('1 meeting/notes · 1 tasks completed')
-      expect(md).toContain('### Waiting on others\n- Sarah Chen: 1 open')
+      expect(md).not.toContain('Waiting on others')
     } finally {
       await vault.close()
       rmSync(root, { recursive: true, force: true })

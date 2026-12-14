@@ -1,12 +1,23 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore
+} from 'react'
 import { navSet, navReset, navRestore, navSnapshot, subscribeNav } from './nav'
 import { ArrowLeftIcon } from './components/Icons'
 import Sidebar, { type Tab } from './components/Sidebar'
 import NoteView from './components/NoteView'
 import Settings from './components/Settings'
+import type { TaskPatch } from './components/TaskDetail'
 import TasksDashboard from './components/TasksDashboard'
-import TasksView from './components/TasksView'
 import ActionsPage from './components/ActionsPage'
+
+// The 3D world (three.js) is its own chunk: nothing of it loads until you open it from the menu.
+const WorldApp = lazy(() => import('./world/WorldApp'))
 import EntityView from './components/EntityView'
 import InsightsView from './components/InsightsView'
 import NudgesView from './components/NudgesView'
@@ -82,7 +93,6 @@ function placeName(l: {
 type ViewName =
   | 'note'
   | 'tasks'
-  | 'dashboard'
   | 'actions'
   | 'entity'
   | 'insights'
@@ -102,7 +112,6 @@ function tabForView(v: ViewName, hasNote: boolean): Tab | null {
     case 'library':
       return 'notes'
     case 'tasks':
-    case 'dashboard':
     case 'actions':
     case 'calendar':
     case 'rollup':
@@ -147,7 +156,7 @@ function App(): React.JSX.Element {
   const setView = useCallback((v: ViewName) => {
     navReset(v + '.')
     // The Tasks, Dashboard and Action Center pages keep their state under "dash.".
-    if (v === 'tasks' || v === 'dashboard' || v === 'actions') navReset('dash.')
+    if (v === 'tasks' || v === 'actions') navReset('dash.')
     setViewRaw(v)
   }, [])
   const [entityId, setEntityId] = useState<string | null>(null)
@@ -156,6 +165,7 @@ function App(): React.JSX.Element {
   const [toast, setToast] = useState<ToastData | null>(null)
   const [copilot, setCopilot] = useState(false)
   const [palette, setPalette] = useState(false)
+  const [worldOpen, setWorldOpen] = useState(false)
   const [guide, setGuide] = useState(false)
   const [shortcuts, setShortcuts] = useState(false)
   const [confetti, setConfetti] = useState(0)
@@ -210,7 +220,7 @@ function App(): React.JSX.Element {
   const setTab = (t: Tab): void => {
     setTabState(t)
     if (t === 'tasks') {
-      setView('dashboard')
+      setView('tasks')
       setSettingsOpen(false)
     } else if (t === 'notes') {
       setView('library')
@@ -362,6 +372,14 @@ function App(): React.JSX.Element {
     [flash]
   )
 
+  const updateTask = useCallback(
+    async (id: string, patch: TaskPatch) => {
+      const r = await window.api.invoke('tasks:update', { id, ...patch })
+      if (!r.ok) flash(r.error.message)
+    },
+    [flash]
+  )
+
   const [newNoteOpen, setNewNoteOpen] = useState(false)
   /** "New Note" opens the chooser: type a title, or pick a meeting. */
   const newNote = useCallback(async () => {
@@ -406,10 +424,6 @@ function App(): React.JSX.Element {
   const [prepEventId, setPrepEventId] = useState<string | null>(null)
   const [backTo, setBackTo] = useState<typeof view>('calendar')
 
-  const openDashboard = useCallback(() => {
-    setView('dashboard')
-    setSettingsOpen(false)
-  }, [])
   const openTasksPage = useCallback(() => {
     setView('tasks')
     setSettingsOpen(false)
@@ -848,7 +862,7 @@ function App(): React.JSX.Element {
           navView={
             settingsOpen
               ? null
-              : view === 'dashboard' || view === 'tasks' || view === 'actions'
+              : view === 'tasks' || view === 'actions'
                 ? view
                 : view === 'calendar' || view === 'prep'
                   ? 'calendar'
@@ -856,7 +870,6 @@ function App(): React.JSX.Element {
                     ? view
                     : null
           }
-          onDashboard={openDashboard}
           onTasksPage={openTasksPage}
           onActions={openActions}
           cal={cal}
@@ -873,6 +886,7 @@ function App(): React.JSX.Element {
           settingsOpen={settingsOpen}
           copilotOpen={copilot}
           assistantUnread={assistantUnread}
+          onWorld={() => setWorldOpen(true)}
           onLibrary={() => {
             setView('library')
             setSettingsOpen(false)
@@ -1024,22 +1038,14 @@ function App(): React.JSX.Element {
               onSync={sync}
             />
           ) : view === 'tasks' ? (
-            <TasksView
+            <TasksDashboard
               tasks={tasks}
               filter={taskFilter}
               onPickFilter={pickFilter}
               onToggle={toggleTask}
               onOpenNote={open}
               onSetDue={(id, due) => void setDue(id, due)}
-              onFlash={flash}
-            />
-          ) : view === 'dashboard' ? (
-            <TasksDashboard
-              tasks={tasks}
-              onViewAll={openTasksPage}
-              onToggle={toggleTask}
-              onOpenNote={open}
-              onSetDue={(id, due) => void setDue(id, due)}
+              onUpdate={(id, patch) => void updateTask(id, patch)}
               onFlash={flash}
               onOpenPrep={openPrep}
               onOpenCalendar={openCalendar}
@@ -1144,6 +1150,25 @@ function App(): React.JSX.Element {
           onSave={saveEntity}
           onRemove={editor.originalName !== undefined ? removeEntity : undefined}
         />
+      )}
+      {worldOpen && (
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-[45] grid place-items-center bg-[#05060f] text-sm text-white/70">
+              Loading the world…
+            </div>
+          }
+        >
+          <WorldApp
+            notes={notes}
+            tasks={tasks}
+            onUpdateTask={(id, patch) => void updateTask(id, patch)}
+            onOpenNote={open}
+            onOpenEntity={openEntity}
+            onFlash={flash}
+            onBack={() => setWorldOpen(false)}
+          />
+        </Suspense>
       )}
       <Toast toast={toast} onDismiss={dismissToast} />
     </div>

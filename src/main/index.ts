@@ -6,11 +6,14 @@ import {
   nativeImage,
   nativeTheme,
   Notification,
+  net,
   powerMonitor,
+  protocol,
   safeStorage,
   Tray
 } from 'electron'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { mkdirSync, readFileSync } from 'node:fs'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
@@ -29,6 +32,9 @@ import { GoogleHub } from './google/hub'
 import { scheduleSelfTest } from './google/health'
 import { insightsFromChat, insightsFromMeeting, type PipelineDeps } from './insights/pipeline'
 import { insightsFromMail } from './insights/mail'
+import { autoFileInsights } from './insights/accept'
+import { proposeRelations } from './entities/relations'
+import { learnAndSave, loadStyle, shouldRelearn } from './voice/voice'
 import type { MeetingRead } from './google/meet'
 import { GmailSync, guessEmail } from './gmail/sync'
 import { smartOverview } from './gmail/extra'
@@ -38,6 +44,7 @@ import { routerConfig } from './llm/config'
 import { createSecretStore } from './services/secrets'
 import { AutoTagger } from './assistant/autotag'
 import { PROVIDERS } from './llm/providers'
+import { OpenRouterOAuth } from './llm/openrouterOAuth'
 import { Assistant } from './assistant/assistant'
 import { personaFor } from '../shared/personas'
 import { parseHm } from './nudges/rules'
@@ -75,6 +82,8 @@ async function startVault(root: string): Promise<void> {
     () => getSettings().autoTag.hidden ?? []
   )
   await vault.init()
+  // Start writing like the owner right away (the learned style guide lives in the vault).
+  await loadStyle(vault).catch(() => undefined)
   mainWindow?.webContents.send('vault:changed', { paths: [] })
 }
 
@@ -255,6 +264,11 @@ function deliverToasts(list: Nudge[], opts: { force?: boolean } = {}): void {
 if (!app.commandLine.hasSwitch('user-data-dir'))
   app.setPath('userData', join(app.getPath('appData'), 'notes-manager'))
 
+// Images in notes are shown through nm-asset://vault/attachments/<file> (the vault is not web-served).
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'nm-asset', privileges: { standard: true, secure: true, supportFetchAPI: true } }
+])
+
 // One instance only: two instances would fight over the SQLite file and the vault.
 if (!app.requestSingleInstanceLock()) {
   app.quit()
@@ -264,6 +278,12 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(() => {
     electronApp.setAppUserModelId('com.notesmanager.app')
     app.on('browser-window-created', (_, window) => optimizer.watchWindowShortcuts(window))
+    protocol.handle('nm-asset', (req) => {
+      const abs = vault?.attachmentPath(decodeURIComponent(new URL(req.url).pathname.slice(1)))
+      return abs
+        ? net.fetch(pathToFileURL(abs).toString())
+        : new Response('Not found', { status: 404 })
+    })
 
     mkdirSync(app.getPath('userData'), { recursive: true })
     initLogger(join(app.getPath('userData'), 'logs'))
@@ -279,11 +299,16 @@ if (!app.requestSingleInstanceLock()) {
       onChanged: () => send('nudges:changed', { unread: engine?.unread() ?? 0 })
     })
 
+    // Tests on a headless Linux box have no OS keyring: NM_E2E_PLAIN_SECRETS stores them unencrypted
+    // (in the throw-away test profile only). Real use never sets it.
+    const plain = !!process.env['NM_E2E_PLAIN_SECRETS']
     const secrets = createSecretStore(join(app.getPath('userData'), 'secrets.json'), {
-      available: () => safeStorage.isEncryptionAvailable(),
-      encrypt: (p) => safeStorage.encryptString(p),
-      decrypt: (b) => safeStorage.decryptString(b)
+      available: () => plain || safeStorage.isEncryptionAvailable(),
+      encrypt: (p) => (plain ? Buffer.from(p, 'utf8') : safeStorage.encryptString(p)),
+      decrypt: (b) => (plain ? b.toString('utf8') : safeStorage.decryptString(b))
     })
+    // Earlier versions kept a key per AI provider; only the OpenRouter sign-in is used now.
+    for (const old of ['gemini', 'groq', 'openai', 'anthropic']) secrets.delete('llm.' + old)
     // Set once the insight pipeline exists (it needs the AI router, which is created later).
     const hooks: { meeting?: (m: MeetingRead) => Promise<unknown> } = {}
     const google = new GoogleConnector({
@@ -350,6 +375,25 @@ if (!app.requestSingleInstanceLock()) {
           )?.value
           n += await insightsFromMail(deps, (ids) => hub.mailBodies(ids), self ?? null)
         }
+        // Knowledge from email and chat is filed into notes (marked Auto), not queued for review.
+        if (vault) await autoFileInsights(d, vault, new Date(), getSettings().meAliases)
+        // Propose what the strongest links mean (works with, customer of...); the owner confirms in the 3D constellation.
+        if (llmRef && getSettings().llm.enabled)
+          await proposeRelations(d, llmRef, 12).catch(() => 0)
+        // Learn the owner's writing style the first time, and refresh it monthly (never over hand edits).
+        if (vault && llmRef && getSettings().llm.enabled && (await shouldRelearn(d, vault))) {
+          const s = getSettings()
+          await learnAndSave({
+            db: d,
+            vault,
+            llm: llmRef,
+            exclude: s.assistant.styleExclude,
+            mailBodies:
+              s.google.readMailBodies && hub.mailAvailable()
+                ? (ids) => hub.mailBodies(ids)
+                : undefined
+          }).catch(() => undefined) // too little writing yet: try again on a later run
+        }
         return n
       })()
         .catch((e) => {
@@ -404,6 +448,18 @@ if (!app.requestSingleInstanceLock()) {
       onChange: () => mainWindow?.webContents.send('llm:changed', null)
     })
     llmRef = llm
+    const openrouter = new OpenRouterOAuth({
+      saveKey: (k) => secrets.set('llm.openrouter', k),
+      // Tests point the sign-in at a local fake (NM_OPENROUTER_AUTH_URL) that calls the app back
+      // by itself; real use never sets it and opens the browser.
+      ...(process.env['NM_OPENROUTER_AUTH_URL']
+        ? {
+            authUrl: process.env['NM_OPENROUTER_AUTH_URL'],
+            exchangeUrl: process.env['NM_OPENROUTER_EXCHANGE_URL'],
+            openExternal: (u: string) => void fetch(u).catch(() => undefined)
+          }
+        : { openExternal: (u: string) => void shell.openExternal(u) })
+    })
     const tagger = new AutoTagger({
       db,
       llm,
@@ -414,7 +470,7 @@ if (!app.requestSingleInstanceLock()) {
       settings: () => getSettings(),
       // Keep five calls a minute free for the Co-Pilot.
       headroom: () => {
-        const p = llm.status().providers.find((x) => x.hasKey && x.enabled && x.state === 'ready')
+        const p = llm.status().providers.find((x) => x.hasKey && x.state === 'ready')
         return !!p && p.usage.lastMinute < Math.max(2, PROVIDERS[p.id].rpm - 5)
       }
     })
@@ -479,6 +535,7 @@ if (!app.requestSingleInstanceLock()) {
       engine,
       assistant,
       llm,
+      openrouter,
       secrets,
       bridge,
       hub,

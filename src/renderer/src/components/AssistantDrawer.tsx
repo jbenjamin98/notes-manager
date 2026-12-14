@@ -2,9 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ChatMessage, Input, Proposal } from '@shared/contract'
 import Typewriter from './Typewriter'
 import Thinking from './Thinking'
-import AiModeSwitch from './AiModeSwitch'
 import PersonaAvatar from './PersonaAvatar'
-import { usePersona } from '../aiMode'
 import { PERSONAS } from '@shared/personas'
 import { aiHealth } from '@shared/aiHealth'
 import { useLlmStatus, useNow } from '../hooks'
@@ -337,7 +335,6 @@ export default function AssistantDrawer({
   const [busyCard, setBusyCard] = useState<string | null>(null)
   const [cardErr, setCardErr] = useState<Record<string, string>>({})
   const [aiReady, setAiReady] = useState<boolean | null>(null)
-  const [persona] = usePersona()
   const [thinking, setThinking] = useState<string | null>(null)
   const [fresh, setFresh] = useState<Set<string>>(new Set())
   // Quick (free) answers remember their request so "Polish With AI" can redo them with a model.
@@ -389,8 +386,8 @@ export default function AssistantDrawer({
   const loadStatus = useCallback(() => {
     void window.api.invoke('llm:status').then((r) => {
       if (!r.ok) return
-      setAiReady(r.data.enabled && r.data.providers.some((p) => p.hasKey && p.enabled))
-      const first = r.data.providers.find((p) => p.hasKey && p.enabled)
+      setAiReady(r.data.enabled && r.data.providers.some((p) => p.hasKey))
+      const first = r.data.providers.find((p) => p.hasKey)
       setSentTo(r.data.enabled && first ? first.label : null)
       setTokens(r.data.providers.reduce((n, p) => n + p.usage.tokensToday, 0))
     })
@@ -567,12 +564,10 @@ export default function AssistantDrawer({
         </div>
         <div className="av-stage relative" data-testid="assistant-avatar">
           <span aria-hidden className="av-halo absolute inset-0 rounded-full" />
-          <PersonaAvatar id={persona} size={compactHead ? 64 : 104} live mood={moodS.mood} />
+          <PersonaAvatar size={compactHead ? 64 : 104} live mood={moodS.mood} />
         </div>
         <h2 className="mt-1.5 text-center leading-tight">
-          <span className="block text-base font-semibold tracking-tight">
-            {PERSONAS[persona].name}
-          </span>
+          <span className="block text-base font-semibold tracking-tight">{PERSONAS.me.name}</span>
           <span className="block text-xs text-muted" aria-live="polite">
             {MOOD_LINE[moodS.mood]}
           </span>
@@ -621,7 +616,7 @@ export default function AssistantDrawer({
           )}
           {aiReady === false && (
             <p className="rounded-lg border border-line bg-surface p-2 text-xs text-muted">
-              AI is off until you add your own API key (a free Gemini key works).{' '}
+              AI is off until you connect OpenRouter in Settings.{' '}
               <button className="underline" onClick={onOpenSettings}>
                 Open Settings
               </button>
@@ -758,8 +753,7 @@ export default function AssistantDrawer({
           className={`${field} resize-none`}
           aria-label="Message"
         />
-        <div className="mt-1.5 flex items-center justify-between gap-2">
-          <AiModeSwitch variant="compact" />
+        <div className="mt-1.5 flex items-center justify-end gap-2">
           <button type="submit" className={btnPrimary} disabled={sending || !text.trim()}>
             Send
           </button>

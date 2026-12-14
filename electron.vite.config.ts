@@ -25,6 +25,8 @@ export default defineConfig({
   },
   preload: {},
   renderer: {
+    // The 3D models (src/renderer/src/assets/3d) are bundled as assets.
+    assetsInclude: ['**/*.glb'],
     resolve: {
       alias: { '@renderer': resolve('src/renderer/src'), '@shared': resolve('src/shared') }
     },

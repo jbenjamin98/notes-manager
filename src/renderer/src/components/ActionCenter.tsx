@@ -5,6 +5,9 @@ import { useNavState } from '../nav'
 import ActionCard from './ActionCard'
 import EmptyState from './EmptyState'
 
+/** How many "Needs you" cards show before "Show more". */
+const NEEDS_YOU_CAP = 7
+
 const TABS: { id: ActionBucket; label: string; hint: string }[] = [
   { id: 'needs-you', label: 'Needs you', hint: 'Waiting on a decision or reply from you.' },
   { id: 'waiting', label: 'Waiting on them', hint: 'You asked or wrote last; no answer yet.' },
@@ -30,6 +33,7 @@ export default function ActionCenter({
   const [connected, setConnected] = useState(true)
   const [checking, setChecking] = useState(false)
   const [tab, setTab] = useNavState<ActionBucket>('dash.tab', 'needs-you')
+  const [all, setAll] = useState(false)
   const now = useNow()
 
   const load = useCallback(() => {
@@ -56,6 +60,8 @@ export default function ActionCenter({
   }, [load])
 
   const items = useMemo(() => (feed?.items ?? []).filter((i) => i.bucket === tab), [feed, tab])
+  // "Needs you" shows the few that matter most; the rest is one click away.
+  const shown = tab === 'needs-you' && !all ? items.slice(0, NEEDS_YOU_CAP) : items
 
   return (
     <section className="flex h-full min-h-0 flex-col" data-testid="action-center">
@@ -124,9 +130,20 @@ export default function ActionCenter({
           )
         ) : (
           <ul className="space-y-2" data-testid="action-list">
-            {items.map((i) => (
+            {shown.map((i) => (
               <ActionCard key={i.key} item={i} now={now} onChanged={load} onFlash={onFlash} />
             ))}
+            {shown.length < items.length && (
+              <li className="text-center">
+                <button
+                  className="rounded-md px-3 py-1 text-xs text-muted hover:bg-hover hover:text-fg"
+                  data-testid="ac-show-more"
+                  onClick={() => setAll(true)}
+                >
+                  Show {items.length - shown.length} more
+                </button>
+              </li>
+            )}
           </ul>
         )}
       </div>

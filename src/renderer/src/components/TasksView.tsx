@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react'
 import WaitingView from './WaitingView'
+import TaskBoard, { type BoardLanes } from './TaskBoard'
 import { useWaiting } from '../hooks'
 import SourceChip from './SourceChip'
+import TaskDetail, { type TaskPatch } from './TaskDetail'
 import CategoryIcon, { type CategoryKind } from './CategoryIcon'
 import type { TaskItem } from '@shared/contract'
 import { parseQuickAdd } from '@shared/quickadd'
@@ -170,12 +172,14 @@ function Row({
   waiting,
   onToggle,
   onOpenNote,
+  onOpenTask,
   onSetDue,
   onNudge
 }: {
   task: TaskItem
   today: string
   waiting: boolean
+  onOpenTask?: (id: string) => void
   onToggle: (id: string, done: boolean) => void
   onOpenNote: (path: string) => void
   onSetDue: (id: string, due: string | null) => void
@@ -183,6 +187,7 @@ function Row({
 }): React.JSX.Element {
   const [burst, setBurst] = useState(0)
   const done = task.status === 'completed'
+  const canceled = task.status === 'canceled'
   const days = daysSince(task.since, today)
   const waitTone =
     days >= 7
@@ -218,8 +223,25 @@ function Row({
         )}
       </span>
       <div className="min-w-0 flex-1">
-        <div className={`task-text truncate text-sm ${done ? 'text-muted line-through' : ''}`}>
-          {task.description}
+        <div
+          className={`task-text truncate text-sm ${done || canceled ? 'text-muted line-through' : ''}`}
+        >
+          <button
+            onClick={() => onOpenTask?.(task.id)}
+            disabled={!onOpenTask}
+            title="Open the task: comments and history"
+            className="max-w-full truncate text-left enabled:hover:text-accent"
+          >
+            {task.description}
+          </button>
+          {(task.comments ?? 0) > 0 && (
+            <span className="ml-2 text-xs text-muted no-underline" aria-label="Comments">
+              💬 {task.comments}
+            </span>
+          )}
+          {canceled && (
+            <span className="ml-2 rounded-full bg-hover px-1.5 text-xs no-underline">Canceled</span>
+          )}
         </div>
         {task.sourceId && task.sourceLabel && (
           <SourceChip
@@ -333,7 +355,7 @@ function SearchIcon(): React.JSX.Element {
 
 /**
  * The task list. On the Tasks page it has the whole toolbar (status, search, sort, priority,
- * about, account). On the dashboard (`dashboard`) it is a quiet list of open tasks with quick add.
+ * about, account, list or board).
  */
 export default function TasksView({
   tasks,
@@ -341,34 +363,44 @@ export default function TasksView({
   onToggle,
   onOpenNote,
   onSetDue,
+  onUpdate,
   onFlash,
-  onPickFilter,
-  dashboard = false,
-  onViewAll
+  onPickFilter
 }: {
   tasks: TaskItem[]
   filter: TaskFilter
   onPickFilter?: (f: TaskFilter) => void
-  /** The compact dashboard list: open tasks only, no toolbar. */
-  dashboard?: boolean
-  onViewAll?: () => void
   onToggle: (id: string, done: boolean) => void
   onOpenNote: (path: string) => void
   onSetDue: (id: string, due: string | null) => void
+  onUpdate?: (id: string, patch: TaskPatch) => void
   onFlash: (m: string) => void
 }): React.JSX.Element {
   const today = todayIso()
-  const activeFilter: TaskFilter = dashboard ? 'mine' : filter
+  const [openId, setOpenId] = useState<string | null>(null)
+  const openTask = tasks.find((t) => t.id === openId) ?? null
+  const activeFilter: TaskFilter = filter
   // "About": only tasks that concern a kind of thing (people, companies...) or one name.
   const [about, setAbout] = useState('')
   const [prio, setPrio] = useState<Priority>('all')
   const [query, setQuery] = useNavState('dash.query', '')
   const [sort, setSort] = useNavState<TaskSort>('dash.sort', 'due')
+  const [layout, setLayout] = useNavState<'list' | 'board'>('tasks.layout', 'list')
+  const [lanes, setLanes] = useNavState<BoardLanes>('tasks.lanes', 'none')
   const waitingCount = useWaiting().items.length
   const counts = useMemo(() => countFilters(tasks, today), [tasks, today])
-  const base = useMemo(() => applyFilter(tasks, activeFilter, today), [tasks, activeFilter, today])
+  const board = layout === 'board' && activeFilter !== 'waiting'
+  // The board shows every column at once, so "done" tasks join whatever open set is chosen.
+  const base = useMemo(
+    () =>
+      applyFilter(tasks, board && activeFilter === 'done' ? 'mine' : activeFilter, today).concat(
+        board && activeFilter !== 'done'
+          ? applyFilter(tasks, 'done', today).filter((t) => t.isMine)
+          : []
+      ),
+    [tasks, activeFilter, today, board]
+  )
   const shown = useMemo(() => {
-    if (dashboard) return base
     let list = base
     if (about)
       list = list.filter((t) =>
@@ -378,7 +410,7 @@ export default function TasksView({
       )
     if (prio !== 'all') list = list.filter((t) => t.priority === prio)
     return sortTasks(searchTasks(list, query), sort)
-  }, [base, about, prio, query, sort, dashboard])
+  }, [base, about, prio, query, sort])
   const aboutOptions = useMemo(() => {
     const seen = new Map<string, { id: string; name: string; category: string }>()
     for (const t of base) for (const e of t.entities ?? []) seen.set(e.id, e)
@@ -389,10 +421,10 @@ export default function TasksView({
   const groups: Group[] = useMemo(() => {
     if (activeFilter === 'waiting') return groupByOwner(shown)
     if (activeFilter === 'done') return groupByCompleted(shown)
-    if (activeFilter === 'overdue' || activeFilter === 'today' || (!dashboard && sort !== 'due'))
+    if (activeFilter === 'overdue' || activeFilter === 'today' || sort !== 'due')
       return shown.length ? [['', shown]] : []
     return groupByDue(shown, today)
-  }, [shown, activeFilter, today, sort, dashboard])
+  }, [shown, activeFilter, today, sort])
 
   const nudge = (t: TaskItem): Promise<void> => nudgeTask(t, today, onFlash)
   const account = activeFilter.startsWith('account:') ? activeFilter.slice('account:'.length) : ''
@@ -405,42 +437,26 @@ export default function TasksView({
   }
 
   return (
-    <div className="flex h-full flex-col" data-testid={dashboard ? 'tasks-compact' : 'tasks-page'}>
+    <div className="flex h-full flex-col" data-testid="tasks-page">
       <header className="flex flex-wrap items-end gap-x-4 gap-y-1 px-6 pt-5 pb-3">
-        <h1 className="text-2xl font-semibold tracking-tight">
-          {dashboard ? 'Open Tasks' : 'Tasks'}
-        </h1>
-        {dashboard ? (
-          <>
-            <p className="pb-1 text-xs text-muted">{shown.length} open</p>
-            {onViewAll && (
-              <button
-                onClick={onViewAll}
-                className="ml-auto pb-1 text-xs font-medium text-accent hover:underline"
-              >
-                View all tasks →
-              </button>
-            )}
-          </>
-        ) : (
-          <p className="flex flex-wrap gap-1.5 pb-1 text-xs">
-            <span className="rounded-full bg-hover px-2 py-0.5 text-muted">{counts.mine} open</span>
-            {counts.today > 0 && (
-              <span className="rounded-full bg-accent-soft px-2 py-0.5 text-accent">
-                {counts.today} due today
-              </span>
-            )}
-            {counts.overdue > 0 && (
-              <span className="rounded-full bg-danger/10 px-2 py-0.5 text-danger">
-                {counts.overdue} overdue
-              </span>
-            )}
-          </p>
-        )}
+        <h1 className="text-2xl font-semibold tracking-tight">Tasks</h1>
+        <p className="flex flex-wrap gap-1.5 pb-1 text-xs">
+          <span className="rounded-full bg-hover px-2 py-0.5 text-muted">{counts.mine} open</span>
+          {counts.today > 0 && (
+            <span className="rounded-full bg-accent-soft px-2 py-0.5 text-accent">
+              {counts.today} due today
+            </span>
+          )}
+          {counts.overdue > 0 && (
+            <span className="rounded-full bg-danger/10 px-2 py-0.5 text-danger">
+              {counts.overdue} overdue
+            </span>
+          )}
+        </p>
       </header>
       {activeFilter !== 'done' && <QuickAdd filter={activeFilter} onFlash={onFlash} />}
 
-      {!dashboard && onPickFilter && (
+      {onPickFilter && (
         <div className="card-modern mx-6 mb-3 space-y-2.5 p-3" data-testid="tasks-toolbar">
           <div className="flex flex-wrap items-center gap-2">
             <div
@@ -480,7 +496,24 @@ export default function TasksView({
                 )
               })}
             </div>
-            <div className="ml-auto flex min-w-48 flex-1 items-center gap-2 rounded-lg border border-line bg-field px-2.5 focus-within:border-accent sm:max-w-xs">
+            <div
+              role="group"
+              aria-label="Layout"
+              className="ml-auto flex rounded-full border border-line bg-field/70 p-0.5 text-xs font-semibold"
+            >
+              {(['list', 'board'] as const).map((l) => (
+                <button
+                  key={l}
+                  data-testid={`layout-${l}`}
+                  aria-pressed={layout === l}
+                  onClick={() => setLayout(l)}
+                  className={`rounded-full px-3 py-1 capitalize ${layout === l ? 'bg-accent-soft text-accent' : 'text-muted hover:text-fg'}`}
+                >
+                  {l}
+                </button>
+              ))}
+            </div>
+            <div className="flex min-w-48 flex-1 items-center gap-2 rounded-lg border border-line bg-field px-2.5 focus-within:border-accent sm:max-w-xs">
               <SearchIcon />
               <input
                 type="search"
@@ -603,15 +636,25 @@ export default function TasksView({
       )}
 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-10">
+        {board && onUpdate ? (
+          <TaskBoard
+            tasks={shown}
+            lanes={lanes}
+            onLanes={setLanes}
+            onOpenNote={onOpenNote}
+            onOpenTask={setOpenId}
+            onUpdate={onUpdate}
+          />
+        ) : null}
         {activeFilter === 'waiting' && <WaitingView onOpenNote={onOpenNote} onFlash={onFlash} />}
-        {activeFilter === 'waiting' && groups.length > 0 && (
+        {!board && activeFilter === 'waiting' && groups.length > 0 && (
           <p className="px-2 pt-2 pb-1 text-xs font-semibold tracking-wide text-muted uppercase">
             Older Assigned Lines in Your Notes
           </p>
         )}
-        {groups.length === 0 &&
-        activeFilter === 'waiting' &&
-        waitingCount > 0 ? null : groups.length === 0 ? (
+        {board ? null : groups.length === 0 &&
+          activeFilter === 'waiting' &&
+          waitingCount > 0 ? null : groups.length === 0 ? (
           <div className="px-4 py-10 text-center text-sm text-muted">
             <p>
               {filtering
@@ -655,6 +698,7 @@ export default function TasksView({
                     waiting={activeFilter === 'waiting'}
                     onToggle={onToggle}
                     onOpenNote={onOpenNote}
+                    onOpenTask={setOpenId}
                     onSetDue={onSetDue}
                     onNudge={(x) => void nudge(x)}
                   />
@@ -664,6 +708,15 @@ export default function TasksView({
           ))
         )}
       </div>
+      {openTask && onUpdate && (
+        <TaskDetail
+          task={openTask}
+          onClose={() => setOpenId(null)}
+          onUpdate={onUpdate}
+          onOpenNote={onOpenNote}
+          onFlash={onFlash}
+        />
+      )}
     </div>
   )
 }

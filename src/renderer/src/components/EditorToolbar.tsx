@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { VocabEntry } from '@shared/contract'
-import type { EditorCommand, FormatInfo } from '../editor/commands'
+import type { EditorCommand, FormatInfo } from '../editor/types'
 import { addDays, todayIso } from '../format'
 
 const base =
@@ -84,13 +84,18 @@ const nextMonday = (): string => {
 export default function EditorToolbar({
   info,
   vocab,
-  run
+  run,
+  onImage
 }: {
   info: FormatInfo
   vocab: VocabEntry[]
   run: (c: EditorCommand) => void
+  /** Pick image files to put in the note. */
+  onImage: (files: File[]) => void
 }): React.JSX.Element {
-  const [pop, setPop] = useState<null | 'who' | 'due' | 'pri'>(null)
+  const [pop, setPop] = useState<null | 'who' | 'due' | 'pri' | 'link'>(null)
+  const [url, setUrl] = useState('')
+  const fileInput = useRef<HTMLInputElement>(null)
   const [q, setQ] = useState('')
   const people = useMemo(
     () =>
@@ -180,12 +185,71 @@ export default function EditorToolbar({
         <span className="font-mono text-xs">{'</>'}</span>
       </Btn>
       <Btn
-        label="Link"
-        hint="Ctrl+K in a note is search; use this button"
-        onClick={() => run({ type: 'link' })}
+        label="Highlight"
+        active={info.highlight}
+        onClick={() => run({ type: 'wrap', marker: '==' })}
       >
-        🔗
+        <span className="rounded bg-warn/30 px-0.5 text-xs">ab</span>
       </Btn>
+      <Btn label="Code block" onClick={() => run({ type: 'block', kind: 'code' })}>
+        <span className="font-mono text-xs">{'{ }'}</span>
+      </Btn>
+      <Btn label="Divider" onClick={() => run({ type: 'block', kind: 'rule' })}>
+        <span className="text-xs">―</span>
+      </Btn>
+      <span className="relative">
+        <Btn
+          label="Link"
+          hint="Ctrl+K in a note is search; use this button"
+          onClick={() => setPop(pop === 'link' ? null : 'link')}
+        >
+          🔗
+        </Btn>
+        <Pop open={pop === 'link'} onClose={close}>
+          <input
+            autoFocus
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && url.trim()) {
+                act({
+                  type: 'link',
+                  url: /^[a-z]+:/i.test(url.trim()) ? url.trim() : `https://${url.trim()}`
+                })
+                setUrl('')
+              }
+              if (e.key === 'Escape') close()
+            }}
+            placeholder="Paste a web address, then Enter"
+            aria-label="Link address"
+            className="mb-1 w-64 rounded-lg border border-line bg-field px-2 py-1 text-sm outline-none"
+          />
+          <button
+            className="w-full rounded-lg px-2 py-1 text-left text-muted hover:bg-hover"
+            onClick={() => act({ type: 'link', url: null })}
+          >
+            Remove link
+          </button>
+        </Pop>
+      </span>
+      <Btn label="Table" onClick={() => run({ type: 'table', op: 'insert' })}>
+        ▦
+      </Btn>
+      <Btn label="Image" onClick={() => fileInput.current?.click()}>
+        🖼
+      </Btn>
+      <input
+        ref={fileInput}
+        type="file"
+        accept="image/*"
+        multiple
+        hidden
+        aria-label="Add an image"
+        onChange={(e) => {
+          onImage([...(e.target.files ?? [])])
+          e.target.value = ''
+        }}
+      />
       <Sep />
       <Btn
         label="Bulleted list"
@@ -221,9 +285,9 @@ export default function EditorToolbar({
       <Sep />
       <span className="relative">
         <Btn
-          label={info.onTask ? 'Assign to someone' : 'Mention someone (@)'}
+          label="Mention someone (@)"
           hint="@"
-          active={pop === 'who' || !!info.fields.owner}
+          active={pop === 'who'}
           onClick={() => setPop(pop === 'who' ? null : 'who')}
         >
           @
@@ -238,18 +302,10 @@ export default function EditorToolbar({
                 act({ type: 'mention', name: people[0]?.name ?? q.trim() })
               if (e.key === 'Escape') close()
             }}
-            placeholder={info.onTask ? 'Who owns this?' : 'Who are you mentioning?'}
+            placeholder="Who are you mentioning?"
             aria-label="Person"
             className="mb-1 w-full rounded-lg border border-line bg-field px-2 py-1 text-sm outline-none"
           />
-          {info.onTask && (
-            <button
-              className="w-full rounded-lg px-2 py-1 text-left hover:bg-hover"
-              onClick={() => act({ type: 'field', field: 'owner', value: 'Me' })}
-            >
-              Me
-            </button>
-          )}
           {people.map((p) => (
             <button
               key={p.id}
@@ -265,14 +321,6 @@ export default function EditorToolbar({
               onClick={() => act({ type: 'mention', name: q.trim() })}
             >
               Use “{q.trim()}”
-            </button>
-          )}
-          {info.onTask && info.fields.owner && (
-            <button
-              className="mt-1 w-full rounded-lg px-2 py-1 text-left text-muted hover:bg-hover"
-              onClick={() => act({ type: 'field', field: 'owner', value: null })}
-            >
-              Clear owner
             </button>
           )}
         </Pop>
@@ -353,6 +401,26 @@ export default function EditorToolbar({
           )}
         </Pop>
       </span>
+      {info.inTable && (
+        <>
+          <Sep />
+          <Btn label="Add row below" onClick={() => run({ type: 'table', op: 'addRow' })}>
+            +↓
+          </Btn>
+          <Btn label="Add column right" onClick={() => run({ type: 'table', op: 'addColumn' })}>
+            +→
+          </Btn>
+          <Btn label="Delete row" onClick={() => run({ type: 'table', op: 'deleteRow' })}>
+            −↓
+          </Btn>
+          <Btn label="Delete column" onClick={() => run({ type: 'table', op: 'deleteColumn' })}>
+            −→
+          </Btn>
+          <Btn label="Delete table" onClick={() => run({ type: 'table', op: 'delete' })}>
+            ✕▦
+          </Btn>
+        </>
+      )}
       <Btn
         label="Estimate (30 minutes)"
         disabled={!info.onTask}

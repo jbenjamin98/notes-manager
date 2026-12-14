@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ConfirmButton from './ConfirmButton'
-import type { TagHooks, TagSettings } from '../editor/autotag'
+import type { TagHooks, TagSettings } from '../editor/rich/autotag'
 import { openInsightSource } from '../openSource'
 import type { NoteEntity, NoteSummary, TaskRow, VocabEntry } from '@shared/contract'
 import { dayLabel } from '../format'
-import Editor, { type EditorHandle, type EditorMode } from './Editor'
+import Editor, { type EditorHandle } from './Editor'
 import TaskList from './TaskList'
 import { SparkleIcon } from './Icons'
 import EditorToolbar from './EditorToolbar'
-import type { FormatInfo } from '../editor/commands'
+import { emptyFormat, type FormatInfo } from '../editor/types'
 
 type SaveState = 'saved' | 'dirty' | 'saving' | 'error'
 interface Stale {
@@ -26,16 +26,7 @@ const isBlank = (text: string): boolean =>
     .replace(/^\s*#\s.*$/m, '')
     .trim() === ''
 
-const NO_FORMAT: FormatInfo = {
-  heading: 0,
-  list: null,
-  bold: false,
-  italic: false,
-  strike: false,
-  code: false,
-  onTask: false,
-  fields: { owner: null, due: null, priority: null, est: null }
-}
+const NO_FORMAT: FormatInfo = emptyFormat
 
 function AiMenu({
   onAI
@@ -108,14 +99,6 @@ export default function NoteView({
   onDelete?: () => void
 }): React.JSX.Element {
   const [initial, setInitial] = useState<string | null>(null)
-  // Rich text shows the finished page (still editable); Markdown shows the raw syntax. Remembered.
-  const [mode, setModeState] = useState<EditorMode>(() => {
-    try {
-      return localStorage.getItem('nm.editorMode') === 'markdown' ? 'markdown' : 'rich'
-    } catch {
-      return 'rich'
-    }
-  })
   const [docKey, setDocKey] = useState(path)
   const [tasks, setTasks] = useState<TaskRow[]>([])
   const [tags, setTags] = useState<NoteEntity[]>([])
@@ -138,6 +121,27 @@ export default function NoteView({
   const dirty = useRef(false)
   const saving = useRef<Promise<void> | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  /** Store a pasted or dropped image in the vault's attachments folder. */
+  const saveImage = useCallback(
+    async (file: File): Promise<string | null> => {
+      const bytes = new Uint8Array(await file.arrayBuffer())
+      let bin = ''
+      for (let i = 0; i < bytes.length; i += 0x8000)
+        bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+      const r = await window.api.invoke('attachments:save', {
+        name: file.name || 'image',
+        mime: file.type,
+        data: btoa(bin)
+      })
+      if (!r.ok) {
+        onFlash?.(r.error.message)
+        return null
+      }
+      return r.data.path
+    },
+    [onFlash]
+  )
 
   const loadTasks = useCallback(async () => {
     const r = await window.api.invoke('tasks:for-note', { path })
@@ -243,6 +247,11 @@ export default function NoteView({
     }
   }, [initial, docKey])
 
+  // Each task shows its status from the task table.
+  useEffect(() => {
+    if (initial !== null) handle.current?.setTaskMeta(tasks)
+  }, [tasks, initial, docKey])
+
   useEffect(() => {
     if (autoFocusTitle) titleInput.current?.focus()
   }, [autoFocusTitle])
@@ -332,32 +341,6 @@ export default function NoteView({
     [save, loadTasks]
   )
 
-  const setMode = useCallback((m: EditorMode) => {
-    setModeState(m)
-    try {
-      localStorage.setItem('nm.editorMode', m)
-    } catch {
-      /* remembering the view is a nicety */
-    }
-    handle.current?.setMode(m)
-    handle.current?.focus()
-  }, [])
-  // The editor mounts after the note loads: make sure it shows the chosen view.
-  useEffect(() => {
-    if (initial !== null) handle.current?.setMode(mode)
-  }, [initial, docKey, mode])
-  // Ctrl+Shift+M flips between Rich text and Markdown.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'm') {
-        e.preventDefault()
-        setMode(mode === 'rich' ? 'markdown' : 'rich')
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [mode, setMode])
-
   const commitTitle = async (): Promise<void> => {
     const t = title.trim()
     if (!t || t === summary?.title) return
@@ -425,34 +408,7 @@ export default function NoteView({
               {summary.account ? ` · ${summary.account}` : ''}
             </span>
           )}
-          <div
-            role="tablist"
-            aria-label="Editor view"
-            className="relative ml-auto grid w-48 grid-cols-2 rounded-full border border-line bg-field/70 p-0.5 text-xs font-semibold"
-          >
-            <span
-              aria-hidden
-              className="seg-pill absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-full"
-              style={{ transform: mode === 'rich' ? 'translateX(0)' : 'translateX(100%)' }}
-            />
-            {(
-              [
-                ['rich', 'Rich text', 'Shows checkboxes, headings and bold as they will look'],
-                ['markdown', 'Markdown', 'Shows the plain syntax (- [ ], **bold**, #)']
-              ] as [EditorMode, string, string][]
-            ).map(([k, label, tip]) => (
-              <button
-                key={k}
-                role="tab"
-                aria-selected={mode === k}
-                onClick={() => setMode(k)}
-                title={`${tip} (Ctrl+Shift+M)`}
-                className={`relative z-10 rounded-full py-1 transition-colors ${mode === k ? 'text-accent-fg' : 'text-muted hover:text-fg'}`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          <span className="ml-auto" />
           {onDelete && (
             <ConfirmButton
               testId="note-delete"
@@ -547,7 +503,12 @@ export default function NoteView({
       />
 
       {initial !== null && (
-        <EditorToolbar info={fmt} vocab={vocabList} run={(c) => handle.current?.exec(c)} />
+        <EditorToolbar
+          info={fmt}
+          vocab={vocabList}
+          run={(c) => handle.current?.exec(c)}
+          onImage={(files) => files.forEach((f) => void handle.current?.insertImage(f))}
+        />
       )}
       {/* The page: a lighter canvas so it is clear where you can write. */}
       <div className={`min-h-0 px-6 pb-5 ${blank ? '' : 'flex-1'}`}>
@@ -559,9 +520,13 @@ export default function NoteView({
         >
           {initial !== null && (
             <Editor
-              mode={mode}
               docKey={docKey}
+              notePath={path}
               initial={initial}
+              onTaskColumn={(id, stage) =>
+                void window.api.invoke('tasks:update', { id, stage }).then(() => loadTasks())
+              }
+              saveImage={saveImage}
               onChange={onChange}
               onSave={() => void save()}
               onOpenEntity={onOpenEntity}

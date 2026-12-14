@@ -55,6 +55,8 @@ import { buildRollup, rollupMarkdown, weekStartOf } from './rollup/rollup'
 import { PROVIDERS } from './llm/providers'
 import { googleHandlers } from './ipc/google'
 import { inboxHandlers } from './ipc/inbox'
+import { voiceHandlers } from './ipc/voice'
+import { relationsHandlers } from './ipc/relations'
 import { aiHandlers, llmStatusFor } from './ipc/ai'
 import type { Ctx, Handlers } from './ipc/types'
 
@@ -211,6 +213,10 @@ export function registerIpc(ctx: Ctx): void {
       }
     },
     'tasks:set-due': ({ id, due }) => vault().setTaskDue(id, due),
+    'tasks:update': ({ id, ...patch }) => vault().updateTask(id, patch),
+    'tasks:detail': ({ id }) => vault().taskDetail(id),
+    'tasks:comment-add': ({ id, body }) => vault().addTaskComment(id, body),
+    'tasks:comment-delete': ({ commentId }) => vault().deleteTaskComment(commentId),
     'entities:list': () => vault().listEntities(),
     'entities:vocabulary': () => vault().vocabulary() as never,
     'tags:vocabulary': () => vault().tagVocabulary(getSettings().autoTag.topics ?? []) as never,
@@ -396,6 +402,9 @@ export function registerIpc(ctx: Ctx): void {
     'notes:read': ({ path }) => vault().readNote(path),
     'notes:save': ({ path, content, baseHash }) => vault().saveNote(path, content, baseHash),
     'notes:force-save': ({ path, content }) => vault().forceSaveNote(path, content),
+    'attachments:save': async ({ name, mime, data }) => ({
+      path: await vault().saveAttachment(name, mime, data)
+    }),
     'notes:create': async ({ kind, title, date, account }) => ({
       path: await vault().createNote({ kind, title, date, account })
     }),
@@ -475,11 +484,11 @@ export function registerIpc(ctx: Ctx): void {
     },
     'calendar:range': ({ from, to }) => buildRange(ctx.db, from, to, vault().listTasks()),
     'app:open-external': ({ url }) => {
-      // Only the providers' key pages (for API-key setup), Google Cloud Console, the Apps Script site (private-script setup), and genuine Meet rooms may leave the app.
+      // Only OpenRouter's key page, Google Cloud Console, the Apps Script site (private-script setup), and genuine Meet rooms may leave the app.
       if (
         url === 'https://console.cloud.google.com/apis/credentials' ||
         url === 'https://script.google.com/' ||
-        Object.values(PROVIDERS).some((p) => p.keyUrl === url)
+        Object.values(PROVIDERS).some((p) => p.manageUrl === url)
       ) {
         void shell.openExternal(url)
         return null
@@ -614,6 +623,8 @@ export function registerIpc(ctx: Ctx): void {
     },
     ...googleHandlers(ctx),
     ...inboxHandlers(ctx),
+    ...voiceHandlers(ctx),
+    ...relationsHandlers(ctx),
     ...aiHandlers(ctx)
   }
 

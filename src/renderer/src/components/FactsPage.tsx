@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { buildReview, type ActionItem } from '@shared/actionFeed'
+import type { FiledItem } from '@shared/contract'
 import { useNow } from '../hooks'
 import ActionCard from './ActionCard'
 import EmptyState from './EmptyState'
@@ -25,6 +26,7 @@ export default function FactsPage({
 }): React.JSX.Element {
   const [items, setItems] = useState<ActionItem[] | null>(null)
   const [failed, setFailed] = useState(false)
+  const [filed, setFiled] = useState<FiledItem[]>([])
   const now = useNow()
 
   const load = useCallback(() => {
@@ -32,7 +34,14 @@ export default function FactsPage({
       setFailed(!r.ok)
       setItems(buildReview(r.ok ? r.data : []))
     })
+    void window.api.invoke('inbox:filed').then((r) => setFiled(r.ok ? r.data : []))
   }, [])
+  const review = (id: string, undo: boolean): void => {
+    void window.api.invoke(undo ? 'inbox:filed-undo' : 'inbox:filed-reviewed', { id }).then(() => {
+      load()
+      onFlash(undo ? 'Taken out of the note.' : 'Marked as reviewed.')
+    })
+  }
   useEffect(() => {
     load()
     const off = window.api.on('assistant:changed', load)
@@ -58,9 +67,61 @@ export default function FactsPage({
           <h1 className="text-2xl font-semibold tracking-tight">Decisions &amp; Facts</h1>
         )}
         <p className={`mt-1 mb-4 text-xs text-muted`}>
-          Things worth knowing, found in your meetings, email and chat. Keep the useful ones (they
-          are saved into the note) and mark the rest not pertinent.
+          From meetings: keep the useful ones (they are saved into the note) and mark the rest not
+          pertinent. Email and chat are filed for you above.
         </p>
+        {filed.length > 0 && (
+          <section className="mb-6" data-testid="filed-auto">
+            <h2 className="mb-0.5 flex items-center gap-2 text-sm font-semibold">
+              Filed automatically
+              <span className="rounded-full bg-hover px-1.5 text-xs font-normal tabular-nums text-muted">
+                {filed.filter((f) => f.state === 'pending').length} to look at
+              </span>
+            </h2>
+            <p className="mb-2 text-xs text-muted">
+              Knowledge from email and chat goes straight into your notes, marked{' '}
+              <mark className="rounded px-1">Auto</mark>. Edit or delete the line in the note, or
+              clear the mark when it looks right.
+            </p>
+            <ul className="space-y-1.5">
+              {filed.map((f) => (
+                <li
+                  key={f.id}
+                  className="flex items-start gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-sm"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div>
+                      {f.state === 'pending' && (
+                        <mark className="mr-1 rounded px-1 text-xs">Auto</mark>
+                      )}
+                      <span className="text-xs font-semibold capitalize text-muted">
+                        {f.kind}:{' '}
+                      </span>
+                      {f.text}
+                    </div>
+                    <div className="mt-0.5 truncate text-xs text-muted">
+                      {f.sourceLabel} · in {f.path.split('/').pop()?.replace(/\.md$/, '')}
+                    </div>
+                  </div>
+                  {f.state === 'pending' && (
+                    <button
+                      className="rounded-md px-2 py-1 text-xs hover:bg-hover"
+                      onClick={() => review(f.id, false)}
+                    >
+                      Looks right
+                    </button>
+                  )}
+                  <button
+                    className="rounded-md px-2 py-1 text-xs text-muted hover:bg-hover"
+                    onClick={() => review(f.id, true)}
+                  >
+                    Undo
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         {items === null ? (
           <p className="text-sm text-muted">Looking…</p>
         ) : failed ? (

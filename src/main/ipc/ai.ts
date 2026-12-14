@@ -2,8 +2,7 @@ import { assistantHints } from '../assistant/hints'
 import { type Output } from '../../shared/contract'
 import { getSettings, updateSettings } from '../services/settings'
 import { z } from 'zod'
-import { orderedProviders } from '../llm/config'
-import { PROVIDERS, type ProviderId } from '../llm/providers'
+import { PROVIDERS } from '../llm/providers'
 import type { Ctx, Handlers } from './types'
 
 /** Provider status for the AI settings and diagnostics. */
@@ -25,8 +24,7 @@ export function llmStatusFor(ctx: Ctx): Output<'llm:status'> {
         ...p,
         label: m.label,
         blurb: m.blurb,
-        keyUrl: m.keyUrl,
-        paid: m.paid,
+        manageUrl: m.manageUrl,
         models: { extract: over.extract || m.models.extract, chat: over.chat || m.models.chat },
         modelsCustom: !!(over.extract || over.chat)
       }
@@ -48,7 +46,10 @@ export function aiHandlers(
   | 'assistant:dismiss'
   | 'assistant:clear'
   | 'llm:status'
-  | 'llm:set-key'
+  | 'llm:connect'
+  | 'llm:cancel-connect'
+  | 'llm:disconnect'
+  | 'llm:models'
   | 'llm:configure'
   | 'llm:test'
 > {
@@ -73,56 +74,56 @@ export function aiHandlers(
       return null
     },
     'llm:status': () => llmStatus(),
-    'llm:set-key': ({ provider, key }) => {
-      const k = key.trim()
-      if (!k) ctx.secrets.delete('llm.' + provider)
-      else {
-        if (k.length < 12 || /\s/.test(k))
-          throw new Error('That does not look like an API key. Paste it exactly as shown.')
-        ctx.secrets.set('llm.' + provider, k)
-      }
-      ctx.llm.resetHealth(provider)
+    'llm:connect': async () => {
+      if (!ctx.secrets.canStore())
+        throw new Error('This computer cannot encrypt secrets, so the sign-in cannot be saved.')
+      await ctx.openrouter.connect()
+      ctx.llm.resetHealth('openrouter')
       return llmStatus()
     },
-    'llm:configure': ({ provider, enabled, move, models }) => {
-      const cur = getSettings().llm
-      const order = orderedProviders(cur.order)
-      if (move) {
-        const i = order.indexOf(provider)
-        const j = move === 'up' ? i - 1 : i + 1
-        if (j >= 0 && j < order.length) [order[i], order[j]] = [order[j], order[i]]
-      }
-      const disabled = new Set(cur.disabled)
-      if (enabled !== undefined) {
-        if (enabled) disabled.delete(provider)
-        else disabled.add(provider)
-      }
-      const nextModels = { ...cur.models }
-      if (models) {
-        const entry = { ...(nextModels[provider] ?? {}) }
-        for (const t of ['extract', 'chat'] as const) {
-          const v = models[t].trim()
-          if (v) entry[t] = v
-          else delete entry[t]
-        }
-        if (Object.keys(entry).length) nextModels[provider] = entry
-        else delete nextModels[provider]
-      }
-      updateSettings({
-        llm: { ...cur, order: order as string[], disabled: [...disabled], models: nextModels }
-      })
-      ctx.llm.resetHealth(provider as ProviderId)
+    'llm:cancel-connect': () => {
+      ctx.openrouter.cancel()
+      return null
+    },
+    'llm:disconnect': () => {
+      ctx.secrets.delete('llm.openrouter')
+      ctx.llm.resetHealth('openrouter')
       return llmStatus()
     },
-    'llm:test': async ({ provider }) => {
+    'llm:models': async () => {
       try {
-        ctx.llm.resetHealth(provider as ProviderId)
+        const res = await fetch(`${PROVIDERS.openrouter.base}/models`)
+        const j = (await res.json()) as { data?: { id?: string; name?: string }[] }
+        return (j.data ?? [])
+          .filter((m): m is { id: string; name?: string } => typeof m.id === 'string')
+          .map((m) => ({ id: m.id, name: m.name ?? m.id }))
+          .sort((a, b) => a.id.localeCompare(b.id))
+      } catch {
+        return []
+      }
+    },
+    'llm:configure': ({ models }) => {
+      const cur = getSettings().llm
+      const entry: Record<string, string> = {}
+      for (const t of ['extract', 'chat'] as const) {
+        const v = models[t].trim()
+        if (v) entry[t] = v
+      }
+      const next = { ...cur.models }
+      if (Object.keys(entry).length) next.openrouter = entry
+      else delete next.openrouter
+      updateSettings({ llm: { ...cur, models: next } })
+      return llmStatus()
+    },
+    'llm:test': async () => {
+      try {
+        ctx.llm.resetHealth('openrouter')
         const r = await ctx.llm.generateJson({
           tier: 'extract',
           system: 'Reply with ONLY this JSON: {"ok": true}',
           user: 'ping',
           schema: z.object({ ok: z.boolean() }),
-          only: provider
+          only: 'openrouter'
         })
         return { ok: true, message: `Working (${r.provider}, ${r.model}).` }
       } catch (err) {

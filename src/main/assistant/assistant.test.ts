@@ -10,6 +10,7 @@ import { LlmUnavailable, type JsonRequest, type JsonResult } from '../llm/router
 import { classifyIntent } from './intent'
 import { ftsQuery, retrieve } from './retrieve'
 import { Assistant, type ActionSources, type JsonGenerator } from './assistant'
+import { setStyleGuide } from '../../shared/personas'
 
 const NOW = new Date(2026, 10, 13, 10, 0) // Fri 13 Nov 2026, 10:00
 
@@ -24,12 +25,12 @@ describe('secret store', () => {
         decrypt: (b: Buffer) => b.toString().split('').reverse().join('')
       }
       const s = createSecretStore(file, fake)
-      s.set('llm.gemini', '  AIzaSecretKey1234  ')
-      expect(s.get('llm.gemini')).toBe('AIzaSecretKey1234')
+      s.set('llm.openrouter', '  AIzaSecretKey1234  ')
+      expect(s.get('llm.openrouter')).toBe('AIzaSecretKey1234')
       expect(s.has('llm.other')).toBe(false)
       expect(readFileSync(file, 'utf8')).not.toContain('AIzaSecretKey1234')
-      s.delete('llm.gemini')
-      expect(s.get('llm.gemini')).toBeNull()
+      s.delete('llm.openrouter')
+      expect(s.get('llm.openrouter')).toBeNull()
       const off = createSecretStore(file, { ...fake, available: () => false })
       expect(() => off.set('x', 'yyyyyyyyyyyyy')).toThrow(/cannot encrypt/)
     } finally {
@@ -64,7 +65,6 @@ async function setup(
   llm: (req: JsonRequest<unknown>) => unknown | Promise<unknown>,
   settings: {
     blockCui?: boolean
-    mode?: string
     persona?: string
     sources?: ActionSources
     compose?: (d: { to?: string; subject: string; body: string }) => void
@@ -96,7 +96,7 @@ async function setup(
     async generateJson<T>(req: JsonRequest<T>): Promise<JsonResult<T>> {
       calls.push(req as JsonRequest<unknown>)
       const raw = await llm(req as JsonRequest<unknown>)
-      return { data: req.schema.parse(raw), provider: 'gemini', model: 'fake', cached: false }
+      return { data: req.schema.parse(raw), provider: 'openrouter', model: 'fake', cached: false }
     }
   }
   const assistant = new Assistant({
@@ -110,7 +110,7 @@ async function setup(
     getSettings: () => ({
       meAliases: ['Me', 'Jacob'],
       timezone: 'America/New_York',
-      llm: { enabled: true, mode: settings.mode },
+      llm: { enabled: true },
       assistant: { persona: settings.persona ?? 'nova' }
     }),
     sources: settings.sources,
@@ -310,43 +310,31 @@ const sources = (over: Partial<ActionSources> = {}): ActionSources => ({
   ...over
 })
 
-describe('AI modes', () => {
-  it('Light asks the small model with a short limit and no repair; Heavy reads more and asks for follow-ups', async () => {
+describe('AI profile', () => {
+  it('uses the larger model with a generous limit, repair on, and asks for follow-ups', async () => {
     const seen: JsonRequest<unknown>[] = []
-    const answer = { answer: 'Dec 4 [1].', cited: [1], followups: ['Who owns it?', 'Why late?'] }
-    for (const mode of ['light', 'normal', 'heavy']) {
-      const e = await setup(
-        (r) => {
-          seen.push(r)
-          return answer
-        },
-        { mode }
-      )
-      try {
-        await e.assistant.send('When is the cutover moving?')
-      } finally {
-        await done(e)
-      }
+    const e = await setup((r) => {
+      seen.push(r)
+      return { answer: 'Dec 4 [1].', cited: [1], followups: ['Who owns it?', 'Why late?'] }
+    })
+    try {
+      await e.assistant.send('When is the cutover moving?')
+    } finally {
+      await done(e)
     }
-    const [light, normal, heavy] = seen
-    expect([light.tier, normal.tier, heavy.tier]).toEqual(['extract', 'chat', 'chat'])
-    expect(light.maxOut!).toBeLessThan(heavy.maxOut!)
-    expect(light.repair).toBe(false)
-    expect(heavy.repair).toBe(true)
-    expect(light.system).toContain('leave empty')
-    expect(heavy.system).toContain('up to 3 short follow-up questions')
+    expect(seen[0].tier).toBe('chat')
+    expect(seen[0].maxOut!).toBeGreaterThanOrEqual(3000)
+    expect(seen[0].repair).toBe(true)
+    expect(seen[0].system).toContain('up to 3 short follow-up questions')
   })
 
-  it('suggests follow-ups only in Heavy, and remembers earlier turns', async () => {
+  it('suggests follow-ups and remembers earlier turns', async () => {
     const calls: JsonRequest<unknown>[] = []
     const reply = { answer: 'Dec 4 [1].', cited: [1], followups: ['Who owns it?', 'Why late?'] }
-    const e = await setup(
-      (r) => {
-        calls.push(r)
-        return reply
-      },
-      { mode: 'heavy' }
-    )
+    const e = await setup((r) => {
+      calls.push(r)
+      return reply
+    })
     try {
       const [, a1] = await e.assistant.send('When is the cutover moving?')
       expect(a1.followups).toEqual(['Who owns it?', 'Why late?'])
@@ -356,13 +344,21 @@ describe('AI modes', () => {
     } finally {
       await done(e)
     }
-    const l = await setup(() => reply, { mode: 'light' })
+  })
+
+  it('is not limited to their notes: general questions are answered from its own knowledge', async () => {
+    const seen: JsonRequest<unknown>[] = []
+    const e = await setup((r) => {
+      seen.push(r)
+      return { action: 'answer', answer: 'Here is a plan.', cited: [] }
+    })
     try {
-      const [, a] = await l.assistant.send('When is the cutover moving?')
-      expect(a.followups).toEqual([])
+      await e.assistant.send('help me plan how to run a tough stakeholder meeting')
     } finally {
-      await done(l)
+      await done(e)
     }
+    expect(seen[0].system).toContain('You are not limited to the sources')
+    expect(seen[0].system).not.toContain('Use ONLY the sources')
   })
 })
 
@@ -564,26 +560,7 @@ describe('the assistant converses (it decides what you meant)', () => {
     try {
       const [, reply] = await e.assistant.send('tell me everything')
       expect(reply.content).toBe('Here is what I could find.')
-      expect(e.calls.length).toBeLessThanOrEqual(3) // Standard allows two rounds of lookups
-    } finally {
-      await done(e)
-    }
-  })
-
-  it('Quick mode never looks things up', async () => {
-    const e = await setup(
-      () => ({
-        action: 'lookup',
-        lookups: [{ tool: 'calendar', args: {} }],
-        answer: 'Here you go.'
-      }),
-      { mode: 'light' }
-    )
-    try {
-      const [, reply] = await e.assistant.send('what is on today?')
-      expect(e.calls).toHaveLength(1)
-      expect(e.calls[0].system).toContain('You have no lookup tools')
-      expect(reply.content).toBe('Here you go.')
+      expect(e.calls.length).toBeLessThanOrEqual(8) // six rounds of lookups, then it must answer
     } finally {
       await done(e)
     }
@@ -644,12 +621,10 @@ describe('the assistant converses (it decides what you meant)', () => {
     }
   })
 
-  it("speaks in the chosen persona's own voice, and a shorter one in Quick mode", async () => {
-    const mk = async (persona: string, mode?: string): Promise<string> => {
-      const e = await setup(() => ({ action: 'answer', answer: 'ok', cited: [] }), {
-        mode,
-        persona
-      })
+  it("speaks in the owner's learned writing style", async () => {
+    const mk = async (guide: string): Promise<string> => {
+      setStyleGuide(guide)
+      const e = await setup(() => ({ action: 'answer', answer: 'ok', cited: [] }))
       try {
         await e.assistant.send('hey')
         return e.calls[0].system
@@ -657,11 +632,12 @@ describe('the assistant converses (it decides what you meant)', () => {
         await done(e)
       }
     }
-    expect(await mk('rook')).toContain('You are Rook, dry and blunt')
-    expect(await mk('pip')).toContain('You are Pip')
-    expect(await mk('sage')).not.toContain('You are Pip')
-    expect(await mk('rook', 'light')).toContain('Rook: dry, blunt')
-    expect(await mk('rook', 'light')).not.toContain('You are Rook, dry and blunt')
+    try {
+      expect(await mk('Short and dry. Never an exclamation mark.')).toContain('Short and dry')
+      expect(await mk('')).not.toContain('style guide')
+    } finally {
+      setStyleGuide('')
+    }
   })
 
   it('keeps the conversation: earlier turns are in the prompt', async () => {
@@ -715,19 +691,21 @@ describe("automatic messages are written in the persona's voice", () => {
         'Two things today and one of them is late. Do the firewall rules before the 9:00 and you may keep your evening.'
     }))
     try {
-      const text = await (e.assistant as unknown as Composer).compose(cand, 'rook', '2026-11-13')
+      setStyleGuide('Short and dry.')
+      const text = await (e.assistant as unknown as Composer).compose(cand, 'me', '2026-11-13')
       expect(text).toMatch(/firewall rules/)
-      expect(e.calls[0].system).toContain('You are Rook, dry and blunt')
+      expect(e.calls[0].system).toContain('Short and dry')
       expect(e.calls[0].user).toContain('Update firewall rules')
       expect(e.calls[0].tier).toBe('extract')
     } finally {
+      setStyleGuide('')
       await done(e)
     }
     const off = await setup(() => {
       throw new LlmUnavailable('no-key', 'no key')
     })
     try {
-      expect(await (off.assistant as unknown as Composer).compose(cand, 'rook', '2026-11-13')).toBe(
+      expect(await (off.assistant as unknown as Composer).compose(cand, 'me', '2026-11-13')).toBe(
         cand.body
       )
     } finally {
