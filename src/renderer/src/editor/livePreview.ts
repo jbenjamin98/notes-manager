@@ -9,10 +9,8 @@ import {
 } from '@codemirror/view'
 
 /**
- * Live preview for Markdown notes: the file stays plain Markdown, but off the line you are editing
- * the syntax melts away. Headings are sized, ** and _ vanish, "- [ ]" becomes a real checkbox you can
- * click, "-" a bullet, and a task's "@owner | due:… | priority:…" fields become small chips. The line
- * with the cursor always shows its raw text so nothing is ever hidden while you type.
+ * Rich text for Markdown notes: the file stays plain Markdown, but the syntax melts away everywhere. Headings are sized, ** and _ vanish, "- [ ]" becomes a real checkbox you can
+ * click, "-" a bullet, and a task's "@owner | due:… | priority:…" fields become small chips.
  */
 class CheckWidget extends WidgetType {
   constructor(
@@ -95,24 +93,23 @@ const hide = Decoration.replace({})
 const chip = (cls: string): Decoration => Decoration.mark({ class: `cm-chip ${cls}` })
 const lineH = [1, 2, 3].map((n) => Decoration.line({ class: `cm-lp-h${n}` }))
 const lineQuote = Decoration.line({ class: 'cm-lp-quote' })
+const lineCode = Decoration.line({ class: 'cm-lp-codeblock' })
+const lineFence = Decoration.line({ class: 'cm-lp-fence' })
+const lineRule = Decoration.line({ class: 'cm-lp-rule' })
 
 const INLINE: { re: RegExp; open: number; close: number; cls?: string }[] = [
   { re: /\*\*(?=\S)(.+?)(?<=\S)\*\*/g, open: 2, close: 2 },
   { re: /(?<![_\w])_(?=\S)([^_]+?)(?<=\S)_(?![_\w])/g, open: 1, close: 1 },
   { re: /~~(?=\S)(.+?)(?<=\S)~~/g, open: 2, close: 2 },
-  { re: /`([^`]+)`/g, open: 1, close: 1, cls: 'cm-lp-code' }
+  { re: /`([^`]+)`/g, open: 1, close: 1, cls: 'cm-lp-code' },
+  { re: /==(?=\S)(.+?)(?<=\S)==/g, open: 2, close: 2, cls: 'cm-lp-mark' }
 ]
 
-function build(view: EditorView, rich: boolean): DecorationSet {
+function build(view: EditorView): DecorationSet {
   const b: Range<Decoration>[] = []
   const state = view.state
-  const active = new Set<number>()
-  for (const r of state.selection.ranges) {
-    const a = state.doc.lineAt(r.from).number
-    const z = state.doc.lineAt(r.to).number
-    for (let n = a; n <= z; n++) active.add(n)
-  }
   let fm = 0
+  let inFence = false
   if (state.doc.lines > 1 && state.doc.line(1).text.trim() === '---') {
     for (let i = 2; i <= state.doc.lines; i++)
       if (state.doc.line(i).text.trim() === '---') {
@@ -126,19 +123,31 @@ function build(view: EditorView, rich: boolean): DecorationSet {
       pos = line.to + 1
       if (line.to <= fm) continue
       const text = line.text
-      // Rich text mode renders every line; the older mode shows the cursor line raw.
-      const on = !rich && active.has(line.number)
+      // Rich text renders every line, including the one with the cursor.
+      // Code blocks: the fences vanish, the lines between them are set in monospace.
+      if (/^\s*```/.test(text)) {
+        inFence = !inFence
+        b.push(lineFence.range(line.from))
+        if (line.to > line.from) b.push(hide.range(line.from, line.to))
+        continue
+      }
+      if (inFence) {
+        b.push(lineCode.range(line.from))
+        continue
+      }
+      // A line of three dashes (outside the front matter) is a divider.
+      if (/^(-{3,}|\*{3,}|_{3,})\s*$/.test(text) && line.from > fm) {
+        b.push(lineRule.range(line.from))
+        if (line.to > line.from) b.push(hide.range(line.from, line.to))
+        continue
+      }
 
       const h = /^(#{1,3}) /.exec(text)
       if (h) b.push(lineH[h[1].length - 1].range(line.from))
       if (/^> /.test(text)) b.push(lineQuote.range(line.from))
-      if (on) continue
-
-      // The task id marker ("^t7k2") is bookkeeping, not content: hidden in rich mode.
-      if (rich) {
-        const id = ID_RE.exec(text)
-        if (id) b.push(hide.range(line.from + id.index, line.to))
-      }
+      // The task id marker ("^t7k2") is bookkeeping, not content: hidden.
+      const id = ID_RE.exec(text)
+      if (id) b.push(hide.range(line.from + id.index, line.to))
 
       if (h) b.push(hide.range(line.from, line.from + h[0].length))
       if (/^> /.test(text)) b.push(hide.range(line.from, line.from + 2))
@@ -228,16 +237,15 @@ function build(view: EditorView, rich: boolean): DecorationSet {
   return out.finish()
 }
 
-function makePlugin(rich: boolean): ViewPlugin<{ decorations: DecorationSet }> {
+function makePlugin(): ViewPlugin<{ decorations: DecorationSet }> {
   return ViewPlugin.fromClass(
     class {
       decorations: DecorationSet
       constructor(view: EditorView) {
-        this.decorations = build(view, rich)
+        this.decorations = build(view)
       }
       update(u: ViewUpdate): void {
-        if (u.docChanged || u.viewportChanged || u.selectionSet)
-          this.decorations = build(u.view, rich)
+        if (u.docChanged || u.viewportChanged || u.selectionSet) this.decorations = build(u.view)
       }
     },
     {
@@ -247,9 +255,6 @@ function makePlugin(rich: boolean): ViewPlugin<{ decorations: DecorationSet }> {
     }
   )
 }
-
-/** Shows the line with the cursor as raw Markdown (the original live preview). */
-export const livePreview = makePlugin(false)
 
 /** A task line's trailing id marker: " ^t7k2". */
 export const ID_RE = /\s\^[A-Za-z0-9]{3,12}\s*$/
@@ -302,8 +307,8 @@ export const idGuard = EditorState.transactionFilter.of(
   }
 )
 
-/** Rich text mode: everything rendered, nothing raw, ids hidden. */
-export const richMode = [makePlugin(true), idGuard]
+/** Rich text: everything rendered, nothing raw, ids hidden. The file on disk stays plain Markdown. */
+export const richText = [makePlugin(), idGuard]
 
 export const livePreviewTheme = EditorView.theme({
   '.cm-lp-h1': { fontSize: '1.65em', fontWeight: '700', lineHeight: '1.35', paddingTop: '0.5em' },
@@ -320,6 +325,18 @@ export const livePreviewTheme = EditorView.theme({
     borderRadius: '4px',
     padding: '0 3px',
     fontSize: '0.92em'
+  },
+  '.cm-lp-codeblock': {
+    fontFamily: 'ui-monospace, Consolas, monospace',
+    fontSize: '0.92em',
+    background: 'var(--hover)',
+    padding: '0 10px'
+  },
+  '.cm-lp-fence': { lineHeight: '0.6', background: 'var(--hover)' },
+  '.cm-lp-rule': { borderBottom: '1px solid var(--line)', lineHeight: '0.5', margin: '0.4em 0' },
+  '.cm-lp-mark': {
+    background: 'color-mix(in srgb, var(--warn) 30%, transparent)',
+    borderRadius: '3px'
   },
   '.cm-lp-link': {
     color: 'var(--accent)',

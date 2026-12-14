@@ -1,12 +1,5 @@
 import { useEffect, useRef } from 'react'
-import {
-  Annotation,
-  Compartment,
-  EditorState,
-  StateEffect,
-  StateField,
-  type Range
-} from '@codemirror/state'
+import { Annotation, EditorState, StateEffect, StateField, type Range } from '@codemirror/state'
 import type { VocabEntry } from '@shared/contract'
 import type { TagVocabEntry } from '@shared/autotag'
 import { autoTagTyping, setTagConfig, type TagHooks, type TagSettings } from '../editor/autotag'
@@ -24,7 +17,7 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirro
 import { markdown } from '@codemirror/lang-markdown'
 import { syntaxHighlighting, HighlightStyle } from '@codemirror/language'
 import { tags as t } from '@lezer/highlight'
-import { richMode, livePreviewTheme } from '../editor/livePreview'
+import { richText, livePreviewTheme } from '../editor/livePreview'
 import {
   describe as describeFormat,
   run as runCommand,
@@ -43,11 +36,7 @@ export interface EditorHandle {
   setTagging(entries: TagVocabEntry[], settings: TagSettings): void
   /** Apply a toolbar action (bold, list, task field...). */
   exec(cmd: EditorCommand): void
-  /** Rich text (rendered, editable) or Markdown (the raw syntax). */
-  setMode(mode: EditorMode): void
 }
-
-export type EditorMode = 'rich' | 'markdown'
 
 /** Marks transactions we dispatch ourselves (external reloads) so they don't trigger autosave. */
 const external = Annotation.define<boolean>()
@@ -288,8 +277,6 @@ const SHORTCUTS: [string, EditorCommand][] = [
 ]
 
 interface Props {
-  /** The view to start in; change it later with the handle's `setMode`. */
-  mode: EditorMode
   /** Changing `docKey` remounts the editor with a fresh `initial`. */
   docKey: string
   initial: string
@@ -306,7 +293,6 @@ interface Props {
 }
 
 export default function Editor({
-  mode,
   docKey,
   initial,
   onChange,
@@ -318,7 +304,6 @@ export default function Editor({
   tagHooks
 }: Props): React.JSX.Element {
   const host = useRef<HTMLDivElement>(null)
-  const modeSlot = useRef(new Compartment()).current
   const cb = useRef({ onChange, onSave, onOpenEntity, onOpenSource, onFormat, tagHooks })
   useEffect(() => {
     cb.current = { onChange, onSave, onOpenEntity, onOpenSource, onFormat, tagHooks }
@@ -340,7 +325,7 @@ export default function Editor({
           hiddenFrontmatter,
           protectFrontmatter,
           decorations,
-          modeSlot.of(mode === 'rich' ? richMode : []),
+          richText,
           livePreviewTheme,
           vocabField,
           entityMarks,
@@ -388,8 +373,6 @@ export default function Editor({
       setVocab: (v) => view.dispatch({ effects: setVocabEffect.of(v) }),
       setTagging: (entries, settings) =>
         view.dispatch({ effects: setTagConfig.of({ entries, settings }) }),
-      setMode: (m) =>
-        view.dispatch({ effects: modeSlot.reconfigure(m === 'rich' ? richMode : []) }),
       exec: (cmd) => {
         runCommand(view, cmd)
         view.focus()

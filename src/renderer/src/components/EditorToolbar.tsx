@@ -180,6 +180,19 @@ export default function EditorToolbar({
         <span className="font-mono text-xs">{'</>'}</span>
       </Btn>
       <Btn
+        label="Highlight"
+        active={info.highlight}
+        onClick={() => run({ type: 'wrap', marker: '==' })}
+      >
+        <span className="rounded bg-warn/30 px-0.5 text-xs">ab</span>
+      </Btn>
+      <Btn label="Code block" onClick={() => run({ type: 'block', kind: 'code' })}>
+        <span className="font-mono text-xs">{'{ }'}</span>
+      </Btn>
+      <Btn label="Divider" onClick={() => run({ type: 'block', kind: 'rule' })}>
+        <span className="text-xs">―</span>
+      </Btn>
+      <Btn
         label="Link"
         hint="Ctrl+K in a note is search; use this button"
         onClick={() => run({ type: 'link' })}

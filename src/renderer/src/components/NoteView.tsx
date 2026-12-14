@@ -4,7 +4,7 @@ import type { TagHooks, TagSettings } from '../editor/autotag'
 import { openInsightSource } from '../openSource'
 import type { NoteEntity, NoteSummary, TaskRow, VocabEntry } from '@shared/contract'
 import { dayLabel } from '../format'
-import Editor, { type EditorHandle, type EditorMode } from './Editor'
+import Editor, { type EditorHandle } from './Editor'
 import TaskList from './TaskList'
 import { SparkleIcon } from './Icons'
 import EditorToolbar from './EditorToolbar'
@@ -33,6 +33,7 @@ const NO_FORMAT: FormatInfo = {
   italic: false,
   strike: false,
   code: false,
+  highlight: false,
   onTask: false,
   fields: { owner: null, due: null, priority: null, est: null }
 }
@@ -108,14 +109,6 @@ export default function NoteView({
   onDelete?: () => void
 }): React.JSX.Element {
   const [initial, setInitial] = useState<string | null>(null)
-  // Rich text shows the finished page (still editable); Markdown shows the raw syntax. Remembered.
-  const [mode, setModeState] = useState<EditorMode>(() => {
-    try {
-      return localStorage.getItem('nm.editorMode') === 'markdown' ? 'markdown' : 'rich'
-    } catch {
-      return 'rich'
-    }
-  })
   const [docKey, setDocKey] = useState(path)
   const [tasks, setTasks] = useState<TaskRow[]>([])
   const [tags, setTags] = useState<NoteEntity[]>([])
@@ -332,32 +325,6 @@ export default function NoteView({
     [save, loadTasks]
   )
 
-  const setMode = useCallback((m: EditorMode) => {
-    setModeState(m)
-    try {
-      localStorage.setItem('nm.editorMode', m)
-    } catch {
-      /* remembering the view is a nicety */
-    }
-    handle.current?.setMode(m)
-    handle.current?.focus()
-  }, [])
-  // The editor mounts after the note loads: make sure it shows the chosen view.
-  useEffect(() => {
-    if (initial !== null) handle.current?.setMode(mode)
-  }, [initial, docKey, mode])
-  // Ctrl+Shift+M flips between Rich text and Markdown.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'm') {
-        e.preventDefault()
-        setMode(mode === 'rich' ? 'markdown' : 'rich')
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [mode, setMode])
-
   const commitTitle = async (): Promise<void> => {
     const t = title.trim()
     if (!t || t === summary?.title) return
@@ -425,34 +392,7 @@ export default function NoteView({
               {summary.account ? ` · ${summary.account}` : ''}
             </span>
           )}
-          <div
-            role="tablist"
-            aria-label="Editor view"
-            className="relative ml-auto grid w-48 grid-cols-2 rounded-full border border-line bg-field/70 p-0.5 text-xs font-semibold"
-          >
-            <span
-              aria-hidden
-              className="seg-pill absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-full"
-              style={{ transform: mode === 'rich' ? 'translateX(0)' : 'translateX(100%)' }}
-            />
-            {(
-              [
-                ['rich', 'Rich text', 'Shows checkboxes, headings and bold as they will look'],
-                ['markdown', 'Markdown', 'Shows the plain syntax (- [ ], **bold**, #)']
-              ] as [EditorMode, string, string][]
-            ).map(([k, label, tip]) => (
-              <button
-                key={k}
-                role="tab"
-                aria-selected={mode === k}
-                onClick={() => setMode(k)}
-                title={`${tip} (Ctrl+Shift+M)`}
-                className={`relative z-10 rounded-full py-1 transition-colors ${mode === k ? 'text-accent-fg' : 'text-muted hover:text-fg'}`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          <span className="ml-auto" />
           {onDelete && (
             <ConfirmButton
               testId="note-delete"
@@ -559,7 +499,6 @@ export default function NoteView({
         >
           {initial !== null && (
             <Editor
-              mode={mode}
               docKey={docKey}
               initial={initial}
               onChange={onChange}

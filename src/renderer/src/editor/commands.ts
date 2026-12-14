@@ -7,7 +7,8 @@ import { redo, undo } from '@codemirror/commands'
  * the app already understands (task lines use `- [ ] text | @Owner | due:YYYY-MM-DD | priority:High`).
  */
 export type EditorCommand =
-  | { type: 'wrap'; marker: '**' | '_' | '~~' | '`' }
+  | { type: 'wrap'; marker: '**' | '_' | '~~' | '`' | '==' }
+  | { type: 'block'; kind: 'code' | 'rule' }
   | { type: 'heading'; level: 0 | 1 | 2 | 3 }
   | { type: 'list'; kind: 'bullet' | 'number' | 'task' | 'quote' }
   | { type: 'link' }
@@ -23,6 +24,7 @@ export interface FormatInfo {
   italic: boolean
   strike: boolean
   code: boolean
+  highlight: boolean
   /** The cursor is on a task line (due / owner / priority buttons apply). */
   onTask: boolean
   /** Current task fields, when on a task line. */
@@ -119,6 +121,7 @@ export function describe(state: EditorState): FormatInfo {
     italic: inside(/(?<![*_])_[^_]+_(?!_)/g),
     strike: inside(/~~[^~]+~~/g),
     code: inside(/`[^`]+`/g),
+    highlight: inside(/==[^=]+==/g),
     onTask: !!tp,
     fields: {
       owner: pick(FIELD_KEY.owner),
@@ -127,6 +130,26 @@ export function describe(state: EditorState): FormatInfo {
       est: pick(FIELD_KEY.est)
     }
   }
+}
+
+/** Insert a fenced code block (around the selection) or a divider on its own line. */
+function block(view: EditorView, kind: 'code' | 'rule'): void {
+  const { state } = view
+  const r = state.selection.main
+  const line = state.doc.lineAt(r.to)
+  if (kind === 'rule') {
+    view.dispatch({
+      changes: { from: line.to, insert: '\n\n---\n' },
+      selection: { anchor: line.to + 6 }
+    })
+    return
+  }
+  const sel = state.sliceDoc(r.from, r.to)
+  const insert = '```\n' + sel + '\n```'
+  view.dispatch({
+    changes: { from: r.from, to: r.to, insert },
+    selection: { anchor: r.from + 4, head: r.from + 4 + sel.length }
+  })
 }
 
 function wrap(view: EditorView, marker: string): void {
@@ -264,6 +287,8 @@ export function run(view: EditorView, cmd: EditorCommand): void {
       return heading(view, cmd.level)
     case 'list':
       return list(view, cmd.kind)
+    case 'block':
+      return block(view, cmd.kind)
     case 'link':
       return link(view)
     case 'mention':
