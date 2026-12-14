@@ -2,7 +2,14 @@ import { shell } from 'electron'
 import { type Output } from '../../shared/contract'
 import { openThread } from '../services/google'
 import { type Vault } from '../vault/vault'
-import { acceptInsight, sourceTarget } from '../insights/accept'
+import {
+  acceptInsight,
+  AUTO_KINDS,
+  listFiled,
+  markFiledReviewed,
+  sourceTarget,
+  unfile
+} from '../insights/accept'
 import { adjustSender } from '../gmail/importance'
 import {
   getInsight,
@@ -42,6 +49,9 @@ export function inboxHandlers(
   | 'inbox:dismiss'
   | 'inbox:open-source'
   | 'inbox:refresh'
+  | 'inbox:filed'
+  | 'inbox:filed-reviewed'
+  | 'inbox:filed-undo'
   | 'insights:for-entity'
   | 'chat:overview'
   | 'chat:feedback'
@@ -55,7 +65,23 @@ export function inboxHandlers(
 
   return {
     'insights:analyze': ({ days }) => vault().insights(days),
-    'inbox:list': () => listInsights(ctx.db, 'new').map((i) => toItem(i, getSettings().meAliases)),
+    // Knowledge from email and chat is filed on its own (see "inbox:filed"); only the rest is reviewed.
+    'inbox:list': () =>
+      listInsights(ctx.db, 'new')
+        .filter(
+          (i) =>
+            !(AUTO_KINDS.includes(i.kind) && (i.sourceType === 'email' || i.sourceType === 'chat'))
+        )
+        .map((i) => toItem(i, getSettings().meAliases)),
+    'inbox:filed': () => listFiled(ctx.db, vault()),
+    'inbox:filed-reviewed': async ({ id }) => {
+      await markFiledReviewed(ctx.db, vault(), id)
+      return null
+    },
+    'inbox:filed-undo': async ({ id }) => {
+      await unfile(ctx.db, vault(), id)
+      return null
+    },
     'inbox:accept': ({ id, ...edits }) =>
       acceptInsight(ctx.db, vault(), id, new Date(), edits, getSettings().meAliases),
     'inbox:dismiss': ({ id, undo }) => {

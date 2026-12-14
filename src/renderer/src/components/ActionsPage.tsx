@@ -12,7 +12,7 @@ const SECTIONS: { id: ActionsSection; label: string; hint: string }[] = [
   {
     id: 'facts',
     label: 'Decisions & facts',
-    hint: 'Things worth knowing: nothing to do, just keep or dismiss.'
+    hint: 'Things worth knowing. Email and chat ones are filed for you.'
   },
   {
     id: 'mail',

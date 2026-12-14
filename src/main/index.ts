@@ -32,6 +32,7 @@ import { GoogleHub } from './google/hub'
 import { scheduleSelfTest } from './google/health'
 import { insightsFromChat, insightsFromMeeting, type PipelineDeps } from './insights/pipeline'
 import { insightsFromMail } from './insights/mail'
+import { autoFileInsights } from './insights/accept'
 import type { MeetingRead } from './google/meet'
 import { GmailSync, guessEmail } from './gmail/sync'
 import { smartOverview } from './gmail/extra'
@@ -370,6 +371,8 @@ if (!app.requestSingleInstanceLock()) {
           )?.value
           n += await insightsFromMail(deps, (ids) => hub.mailBodies(ids), self ?? null)
         }
+        // Knowledge from email and chat is filed into notes (marked Auto), not queued for review.
+        if (vault) await autoFileInsights(d, vault, new Date(), getSettings().meAliases)
         return n
       })()
         .catch((e) => {

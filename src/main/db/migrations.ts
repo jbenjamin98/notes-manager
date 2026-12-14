@@ -527,5 +527,16 @@ ALTER TABLE tasks ADD COLUMN people TEXT NOT NULL DEFAULT '[]';
 UPDATE tasks SET people = json_array(owner) WHERE is_mine = 0;
 UPDATE tasks SET owner = 'Me', is_mine = 1 WHERE is_mine = 0;
 `
+  },
+  {
+    version: 19,
+    name: 'insights-auto-filed',
+    sql: `
+-- Knowledge from email and chat is filed into notes without review; remember where, so it can be undone.
+ALTER TABLE insights ADD COLUMN auto INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE insights ADD COLUMN filed_path TEXT;
+ALTER TABLE insights ADD COLUMN filed_line TEXT;
+ALTER TABLE insights ADD COLUMN filed_at TEXT;
+`
   }
 ]

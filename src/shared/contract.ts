@@ -790,6 +790,19 @@ export const InsightItem = z.object({
 })
 export type InsightItem = z.infer<typeof InsightItem>
 
+/** Knowledge from email and chat that was filed into a note without review. */
+export const FiledItem = z.object({
+  id: z.string(),
+  kind: z.string(),
+  text: z.string(),
+  sourceLabel: z.string(),
+  filedAt: z.string(),
+  path: z.string(),
+  /** pending: still marked Auto in the note; reviewed: the mark was cleared. */
+  state: z.enum(['pending', 'reviewed'])
+})
+export type FiledItem = z.infer<typeof FiledItem>
+
 const NotePath = z.object({ path: z.string() })
 const NoteContent = z.object({ content: z.string(), hash: z.string() })
 const SaveResult = z.object({ ok: z.boolean(), content: z.string(), hash: z.string() })
@@ -1334,6 +1347,9 @@ export const contract = {
     output: z.object({ path: z.string().nullable() })
   },
   'inbox:refresh': { input: z.void(), output: z.object({ added: z.number() }) },
+  'inbox:filed': { input: z.void(), output: z.array(FiledItem) },
+  'inbox:filed-reviewed': { input: z.object({ id: z.string() }), output: z.null() },
+  'inbox:filed-undo': { input: z.object({ id: z.string() }), output: z.null() },
   'insights:for-entity': { input: z.object({ name: z.string() }), output: z.array(InsightItem) },
   'chat:overview': { input: z.void(), output: ChatOverview },
   'chat:feedback': {
