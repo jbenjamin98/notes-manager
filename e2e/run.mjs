@@ -1481,7 +1481,7 @@ try {
     if (used <= 1) break
     await sleep(1000)
   }
-  // Co-Pilot (fake Gemini)
+  // Co-Pilot (fake OpenRouter)
   await main.ev(
     `window.api.invoke('llm:connect')`
   )
@@ -1543,19 +1543,149 @@ try {
   )
   await main.shot('05-copilot.png')
 
-  // AI modes, follow-ups, one-click actions on a note
-  await main.ev(
-    `[...document.querySelectorAll('[role=radiogroup][aria-label="AI usage"] button')].find(b=>b.textContent.trim()==='Detailed').click()`
-  )
-  await sleep(700)
+  // Follow-ups and one-click actions on a note (one AI profile: no usage modes)
+  await send('When is the cutover moving?')
+  for (let i = 0; i < 30 && !(await text()).includes('December 4'); i++) await sleep(200)
   check(
-    'mode switch saves Heavy',
-    (await main.ev(`window.api.invoke('settings:get').then(r=>r.data.llm.mode)`)) === 'heavy'
+    'Co-Pilot answers with a citation',
+    (await text()).includes('December 4') &&
+      (await main.ev(
+        `[...document.querySelectorAll('aside button')].some(b=>b.textContent.includes('NextMRO'))`
+      )),
+    (
+      await main.ev(`[...document.querySelectorAll('aside')].map(a=>a.innerText).join(' || ')`)
+    ).slice(-1200)
   )
+  await send('Send the deck to Sarah next Thursday; contact joe@example.com')
+  check(
+    'a to-do dump gets an offer, not cards',
+    (await main.ev(`document.querySelectorAll('[data-testid=proposal]').length`)) === 0 &&
+      (await main.ev(
+        `[...document.querySelectorAll('aside button')].some(b=>b.textContent.includes('Turn these into tasks'))`
+      ))
+  )
+  await main.ev(
+    `[...document.querySelectorAll('aside button')].find(b=>b.textContent.includes('Turn these into tasks')).click()`
+  )
+  for (
+    let i = 0;
+    i < 30 && (await main.ev(`document.querySelectorAll('[data-testid=proposal]').length`)) === 0;
+    i++
+  )
+    await sleep(200)
+  check(
+    'the offer button creates a card to approve',
+    (await main.ev(`document.querySelectorAll('[data-testid=proposal]').length`)) === 1
+  )
+  // A question that needs a lookup: it checks the calendar, shows what it did, formats the answer
+  await send('What is on my plate this week?')
+  for (let i = 0; i < 30 && !(await text()).includes('Looked at your calendar'); i++)
+    await sleep(200)
+  check(
+    'the assistant looks things up, formats the answer and says what it looked at',
+    (await text()).includes('Looked at your calendar') &&
+      (await main.ev(`!!document.querySelector('aside strong')`)) &&
+      (await text()).includes('Script standup')
+  )
+  await main.shot('05-copilot.png')
+
+  // Follow-ups and one-click actions on a note (one AI profile: no usage modes)
+  await send('When is the cutover moving?')
+  for (let i = 0; i < 30 && !(await text()).includes('December 4'); i++) await sleep(200)
+  check(
+    'Co-Pilot answers with a citation',
+    (await text()).includes('December 4') &&
+      (await main.ev(
+        `[...document.querySelectorAll('aside button')].some(b=>b.textContent.includes('NextMRO'))`
+      )),
+    (
+      await main.ev(`[...document.querySelectorAll('aside')].map(a=>a.innerText).join(' || ')`)
+    ).slice(-1200)
+  )
+  await send('Send the deck to Sarah next Thursday; contact joe@example.com')
+  check(
+    'a to-do dump gets an offer, not cards',
+    (await main.ev(`document.querySelectorAll('[data-testid=proposal]').length`)) === 0 &&
+      (await main.ev(
+        `[...document.querySelectorAll('aside button')].some(b=>b.textContent.includes('Turn these into tasks'))`
+      ))
+  )
+  await main.ev(
+    `[...document.querySelectorAll('aside button')].find(b=>b.textContent.includes('Turn these into tasks')).click()`
+  )
+  for (
+    let i = 0;
+    i < 30 && (await main.ev(`document.querySelectorAll('[data-testid=proposal]').length`)) === 0;
+    i++
+  )
+    await sleep(200)
+  check(
+    'the offer button creates a card to approve',
+    (await main.ev(`document.querySelectorAll('[data-testid=proposal]').length`)) === 1
+  )
+  // A question that needs a lookup: it checks the calendar, shows what it did, formats the answer
+  await send('What is on my plate this week?')
+  for (let i = 0; i < 30 && !(await text()).includes('Looked at your calendar'); i++)
+    await sleep(200)
+  check(
+    'the assistant looks things up, formats the answer and says what it looked at',
+    (await text()).includes('Looked at your calendar') &&
+      (await main.ev(`!!document.querySelector('aside strong')`)) &&
+      (await text()).includes('Script standup')
+  )
+  await main.shot('05-copilot.png')
+
+  // Follow-ups and one-click actions on a note (one AI profile: no usage modes)
+  await send('When is the cutover moving?')
+  for (let i = 0; i < 30 && !(await text()).includes('December 4'); i++) await sleep(200)
+  check(
+    'Co-Pilot answers with a citation',
+    (await text()).includes('December 4') &&
+      (await main.ev(
+        `[...document.querySelectorAll('aside button')].some(b=>b.textContent.includes('NextMRO'))`
+      )),
+    (
+      await main.ev(`[...document.querySelectorAll('aside')].map(a=>a.innerText).join(' || ')`)
+    ).slice(-1200)
+  )
+  await send('Send the deck to Sarah next Thursday; contact joe@example.com')
+  check(
+    'a to-do dump gets an offer, not cards',
+    (await main.ev(`document.querySelectorAll('[data-testid=proposal]').length`)) === 0 &&
+      (await main.ev(
+        `[...document.querySelectorAll('aside button')].some(b=>b.textContent.includes('Turn these into tasks'))`
+      ))
+  )
+  await main.ev(
+    `[...document.querySelectorAll('aside button')].find(b=>b.textContent.includes('Turn these into tasks')).click()`
+  )
+  for (
+    let i = 0;
+    i < 30 && (await main.ev(`document.querySelectorAll('[data-testid=proposal]').length`)) === 0;
+    i++
+  )
+    await sleep(200)
+  check(
+    'the offer button creates a card to approve',
+    (await main.ev(`document.querySelectorAll('[data-testid=proposal]').length`)) === 1
+  )
+  // A question that needs a lookup: it checks the calendar, shows what it did, formats the answer
+  await send('What is on my plate this week?')
+  for (let i = 0; i < 30 && !(await text()).includes('Looked at your calendar'); i++)
+    await sleep(200)
+  check(
+    'the assistant looks things up, formats the answer and says what it looked at',
+    (await text()).includes('Looked at your calendar') &&
+      (await main.ev(`!!document.querySelector('aside strong')`)) &&
+      (await text()).includes('Script standup')
+  )
+  await main.shot('05-copilot.png')
+
+  // Follow-ups and one-click actions on a note (one AI profile: no usage modes)
   await send('When is the cutover moving?')
   await sleep(1500)
   check(
-    'Heavy suggests follow-up questions',
+    'answers suggest follow-up questions',
     await main.ev(
       `[...document.querySelectorAll('aside button')].some(b=>b.textContent.includes('Who owns the firewall work'))`
     )
