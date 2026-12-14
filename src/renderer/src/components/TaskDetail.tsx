@@ -8,7 +8,6 @@ export interface TaskPatch {
   priority?: TaskItem['priority']
   stage?: Stage
   due?: string | null
-  owner?: string
   description?: string
 }
 
@@ -55,7 +54,6 @@ export default function TaskDetail({
   const [detail, setDetail] = useState<Detail>({ comments: [], events: [] })
   const [draft, setDraft] = useState('')
   const [text, setText] = useState(task.description)
-  const [owner, setOwner] = useState(task.owner)
   const stage = stageOf(task)
 
   const load = useCallback(async () => {
@@ -143,19 +141,6 @@ export default function TaskDetail({
             type="date"
             value={task.due ?? ''}
             onChange={(e) => onUpdate(task.id, { due: e.target.value || null })}
-            className={field}
-          />
-        </label>
-        <label className="flex flex-col gap-1">
-          Owner
-          <input
-            value={owner}
-            onChange={(e) => setOwner(e.target.value)}
-            onBlur={() => {
-              if (owner.trim() && owner.trim() !== task.owner)
-                onUpdate(task.id, { owner: owner.trim() })
-              else setOwner(task.owner)
-            }}
             className={field}
           />
         </label>

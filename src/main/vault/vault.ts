@@ -125,6 +125,13 @@ export interface VaultStatus {
   tasksDone: number
 }
 
+const IMAGE_TYPES: Record<string, string> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/gif': 'gif',
+  'image/webp': 'webp',
+  'image/svg+xml': 'svg'
+}
 const TASKS_SNAPSHOT_REL = 'system/tasks.json'
 const SCAN_DIRS = ['notes', 'inbox']
 const WATCH_DIRS = [...SCAN_DIRS, 'system']
@@ -674,6 +681,41 @@ export class Vault {
   }
 
   /** Create a file only if absent (never overwrites). Returns false when it already exists. */
+  /**
+   * Store an image a person pasted or dropped into a note: `attachments/<time>-<name>.<ext>`,
+   * never overwriting. Returns the vault path.
+   */
+  async saveAttachment(name: string, mime: string, base64: string): Promise<string> {
+    const ext =
+      IMAGE_TYPES[mime.toLowerCase()] ??
+      /\.(png|jpe?g|gif|webp|svg)$/i.exec(name)?.[1]?.toLowerCase()
+    if (!ext) throw new Error('Only images can be added to a note.')
+    const bytes = Buffer.from(base64, 'base64')
+    if (bytes.length === 0) throw new Error('That image is empty.')
+    if (bytes.length > 25 * 1024 * 1024) throw new Error('That image is over 25 MB.')
+    const stem =
+      name
+        .replace(/\.[^.]+$/, '')
+        .replace(/[^\p{L}\p{N}._-]+/gu, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 40) || 'image'
+    const t = new Date()
+    const p2 = (n: number): string => String(n).padStart(2, '0')
+    const stamp = `${t.getFullYear()}${p2(t.getMonth() + 1)}${p2(t.getDate())}-${p2(t.getHours())}${p2(t.getMinutes())}${p2(t.getSeconds())}`
+    let rel = `attachments/${stamp}-${stem}.${ext}`
+    for (let i = 2; existsSync(this.abs(rel)); i++) rel = `attachments/${stamp}-${stem}-${i}.${ext}`
+    await fs.mkdir(this.abs('attachments'), { recursive: true })
+    await fs.writeFile(this.abs(rel), bytes)
+    return rel
+  }
+
+  /** Absolute path of a file under attachments/ (null for anything else, or outside the vault). */
+  attachmentPath(rel: string): string | null {
+    if (!rel.startsWith('attachments/') || rel.split('/').includes('..')) return null
+    const abs = this.abs(rel)
+    return abs.startsWith(join(this.root, 'attachments')) ? abs : null
+  }
+
   async createFile(rel: string, content: string): Promise<boolean> {
     const abs = this.abs(rel)
     if (existsSync(abs)) return false

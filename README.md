@@ -65,7 +65,7 @@ npm run build:win:script-only   # personal installer without the built-in Google
 | -------------- | ------------------------------------------------------------------------------------------------- |
 | `src/main`     | Electron main process: vault (files + SQLite index), calendar/Gmail sync, nudges, LLM router, IPC |
 | `src/preload`  | The only bridge to the UI: an allow-listed `window.api`                                           |
-| `src/renderer` | React UI (Tailwind 4, CodeMirror)                                                                 |
+| `src/renderer` | React UI (Tailwind 4, TipTap/ProseMirror editor)                                                                 |
 | `src/shared`   | Pure code shared by both: IPC contract (zod), parsing, grouping, time zones                       |
 | `e2e`          | Smoke tests that drive the real app over the Chrome DevTools Protocol                             |
 | `SPEC.md`      | The product spec and numbered decision log: read this first                                       |

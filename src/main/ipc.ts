@@ -400,6 +400,9 @@ export function registerIpc(ctx: Ctx): void {
     'notes:read': ({ path }) => vault().readNote(path),
     'notes:save': ({ path, content, baseHash }) => vault().saveNote(path, content, baseHash),
     'notes:force-save': ({ path, content }) => vault().forceSaveNote(path, content),
+    'attachments:save': async ({ name, mime, data }) => ({
+      path: await vault().saveAttachment(name, mime, data)
+    }),
     'notes:create': async ({ kind, title, date, account }) => ({
       path: await vault().createNote({ kind, title, date, account })
     }),

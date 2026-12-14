@@ -6,11 +6,14 @@ import {
   nativeImage,
   nativeTheme,
   Notification,
+  net,
   powerMonitor,
+  protocol,
   safeStorage,
   Tray
 } from 'electron'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { mkdirSync, readFileSync } from 'node:fs'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
@@ -256,6 +259,11 @@ function deliverToasts(list: Nudge[], opts: { force?: boolean } = {}): void {
 if (!app.commandLine.hasSwitch('user-data-dir'))
   app.setPath('userData', join(app.getPath('appData'), 'notes-manager'))
 
+// Images in notes are shown through nm-asset://vault/attachments/<file> (the vault is not web-served).
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'nm-asset', privileges: { standard: true, secure: true, supportFetchAPI: true } }
+])
+
 // One instance only: two instances would fight over the SQLite file and the vault.
 if (!app.requestSingleInstanceLock()) {
   app.quit()
@@ -265,6 +273,12 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(() => {
     electronApp.setAppUserModelId('com.notesmanager.app')
     app.on('browser-window-created', (_, window) => optimizer.watchWindowShortcuts(window))
+    protocol.handle('nm-asset', (req) => {
+      const abs = vault?.attachmentPath(decodeURIComponent(new URL(req.url).pathname.slice(1)))
+      return abs
+        ? net.fetch(pathToFileURL(abs).toString())
+        : new Response('Not found', { status: 404 })
+    })
 
     mkdirSync(app.getPath('userData'), { recursive: true })
     initLogger(join(app.getPath('userData'), 'logs'))

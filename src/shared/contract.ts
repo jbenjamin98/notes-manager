@@ -1102,6 +1102,15 @@ export const contract = {
     input: z.object({ path: z.string(), content: z.string() }),
     output: SaveResult
   },
+  /** Store a pasted or dropped image in the vault (base64 data); returns its vault path. */
+  'attachments:save': {
+    input: z.object({
+      name: z.string().max(200),
+      mime: z.string().max(100),
+      data: z.string().max(40_000_000)
+    }),
+    output: z.object({ path: z.string() })
+  },
   'notes:create': {
     input: z.object({
       kind: z.enum(['meeting', 'adhoc']),

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ConfirmButton from './ConfirmButton'
-import type { TagHooks, TagSettings } from '../editor/autotag'
+import type { TagHooks, TagSettings } from '../editor/rich/autotag'
 import { openInsightSource } from '../openSource'
 import type { NoteEntity, NoteSummary, TaskRow, VocabEntry } from '@shared/contract'
 import { dayLabel } from '../format'
@@ -8,7 +8,7 @@ import Editor, { type EditorHandle } from './Editor'
 import TaskList from './TaskList'
 import { SparkleIcon } from './Icons'
 import EditorToolbar from './EditorToolbar'
-import type { FormatInfo } from '../editor/commands'
+import { emptyFormat, type FormatInfo } from '../editor/types'
 
 type SaveState = 'saved' | 'dirty' | 'saving' | 'error'
 interface Stale {
@@ -26,17 +26,7 @@ const isBlank = (text: string): boolean =>
     .replace(/^\s*#\s.*$/m, '')
     .trim() === ''
 
-const NO_FORMAT: FormatInfo = {
-  heading: 0,
-  list: null,
-  bold: false,
-  italic: false,
-  strike: false,
-  code: false,
-  highlight: false,
-  onTask: false,
-  fields: { owner: null, due: null, priority: null, est: null }
-}
+const NO_FORMAT: FormatInfo = emptyFormat
 
 function AiMenu({
   onAI
@@ -131,6 +121,27 @@ export default function NoteView({
   const dirty = useRef(false)
   const saving = useRef<Promise<void> | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  /** Store a pasted or dropped image in the vault's attachments folder. */
+  const saveImage = useCallback(
+    async (file: File): Promise<string | null> => {
+      const bytes = new Uint8Array(await file.arrayBuffer())
+      let bin = ''
+      for (let i = 0; i < bytes.length; i += 0x8000)
+        bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+      const r = await window.api.invoke('attachments:save', {
+        name: file.name || 'image',
+        mime: file.type,
+        data: btoa(bin)
+      })
+      if (!r.ok) {
+        onFlash?.(r.error.message)
+        return null
+      }
+      return r.data.path
+    },
+    [onFlash]
+  )
 
   const loadTasks = useCallback(async () => {
     const r = await window.api.invoke('tasks:for-note', { path })
@@ -235,6 +246,11 @@ export default function NoteView({
         handle.current?.setTagging(tagging.current.entries, tagging.current.settings)
     }
   }, [initial, docKey])
+
+  // Each task shows its status from the task table.
+  useEffect(() => {
+    if (initial !== null) handle.current?.setTaskMeta(tasks)
+  }, [tasks, initial, docKey])
 
   useEffect(() => {
     if (autoFocusTitle) titleInput.current?.focus()
@@ -487,7 +503,12 @@ export default function NoteView({
       />
 
       {initial !== null && (
-        <EditorToolbar info={fmt} vocab={vocabList} run={(c) => handle.current?.exec(c)} />
+        <EditorToolbar
+          info={fmt}
+          vocab={vocabList}
+          run={(c) => handle.current?.exec(c)}
+          onImage={(files) => files.forEach((f) => void handle.current?.insertImage(f))}
+        />
       )}
       {/* The page: a lighter canvas so it is clear where you can write. */}
       <div className={`min-h-0 px-6 pb-5 ${blank ? '' : 'flex-1'}`}>
@@ -500,7 +521,12 @@ export default function NoteView({
           {initial !== null && (
             <Editor
               docKey={docKey}
+              notePath={path}
               initial={initial}
+              onTaskColumn={(id, stage) =>
+                void window.api.invoke('tasks:update', { id, stage }).then(() => loadTasks())
+              }
+              saveImage={saveImage}
               onChange={onChange}
               onSave={() => void save()}
               onOpenEntity={onOpenEntity}
