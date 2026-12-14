@@ -1,6 +1,6 @@
 {
   "name": "notes-manager",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Local-first meeting notes, tasks and nudges for technical delivery managers",
   "main": "./out/main/index.js",
   "author": "notes-manager",
