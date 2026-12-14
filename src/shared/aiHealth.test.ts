@@ -6,13 +6,11 @@ const NOW = 1_000_000_000
 type P = LlmStatus['providers'][number]
 
 const prov = (over: Partial<P> = {}): P => ({
-  id: 'gemini',
-  label: 'Google Gemini',
+  id: 'openrouter',
+  label: 'OpenRouter',
   blurb: '',
-  keyUrl: '',
-  paid: false,
+  manageUrl: '',
   hasKey: true,
-  enabled: true,
   state: 'ready',
   until: null,
   lastError: null,
@@ -58,17 +56,9 @@ describe('aiHealth', () => {
     expect(h).toMatchObject({ tone: 'warn', label: 'AI resting 45s' })
   })
 
-  it('stays fine if one provider is cooling but another is ready', () => {
-    const h = aiHealth(
-      status({}, [prov({ state: 'cooldown', until: NOW + 45_000 }), prov({ id: 'groq' })]),
-      NOW
-    )
-    expect(h.tone).toBe('ok')
-  })
-
   it('goes red when every key was rejected', () => {
     const h = aiHealth(status({}, [prov({ state: 'auth-failed' })]), NOW)
-    expect(h).toMatchObject({ tone: 'bad', label: 'AI key rejected' })
+    expect(h).toMatchObject({ tone: 'bad', label: 'OpenRouter sign-in expired' })
   })
 
   it('warns when the provider says under 10% of its window is left', () => {

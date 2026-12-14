@@ -476,11 +476,11 @@ export function registerIpc(ctx: Ctx): void {
     },
     'calendar:range': ({ from, to }) => buildRange(ctx.db, from, to, vault().listTasks()),
     'app:open-external': ({ url }) => {
-      // Only the providers' key pages (for API-key setup), Google Cloud Console, the Apps Script site (private-script setup), and genuine Meet rooms may leave the app.
+      // Only OpenRouter's key page, Google Cloud Console, the Apps Script site (private-script setup), and genuine Meet rooms may leave the app.
       if (
         url === 'https://console.cloud.google.com/apis/credentials' ||
         url === 'https://script.google.com/' ||
-        Object.values(PROVIDERS).some((p) => p.keyUrl === url)
+        Object.values(PROVIDERS).some((p) => p.manageUrl === url)
       ) {
         void shell.openExternal(url)
         return null

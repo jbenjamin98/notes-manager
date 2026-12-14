@@ -130,7 +130,7 @@ describe('insight pipeline', () => {
             }
           ]
         },
-        provider: 'gemini',
+        provider: 'openrouter',
         model: 'x',
         cached: false
       })) as JsonGenerator['generateJson']
@@ -181,7 +181,7 @@ describe('insight pipeline', () => {
     const llm: JsonGenerator = {
       generateJson: (async () => {
         calls++
-        return { data: { items: [] }, provider: 'gemini', model: 'x', cached: false }
+        return { data: { items: [] }, provider: 'openrouter', model: 'x', cached: false }
       }) as JsonGenerator['generateJson']
     }
 

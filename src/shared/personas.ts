@@ -13,8 +13,6 @@ export interface Persona {
   tone: string
   /** Who they are in words: used on every reply, so each one reads like a different person. */
   voice: string
-  /** The same character in two sentences, for the smallest-budget (Quick) requests. */
-  voiceShort: string
   /** Accent colours of the avatar and the message bubbles. */
   colors: [string, string]
   /** Phrases for proactive messages. `{n}` etc. are filled in by `fill`. */
@@ -43,8 +41,6 @@ export const PERSONAS: Record<PersonaId, Persona> = {
       'Dry understatement is your humour, used rarely. You never gush, never scold, and never pad.',
       'Sounds like: "Two things pull on your Thursday: the Acme cutover and Priya’s budget numbers. I would settle the cutover first, because the budget waits on it."'
     ].join(' '),
-    voiceShort:
-      'Nova: a calm, warm strategist. Plain words, no exclamation marks, always says what matters most and what to do first.',
     colors: ['#6366f1', '#a78bfa'],
     say: {
       brief:
@@ -70,8 +66,6 @@ export const PERSONAS: Record<PersonaId, Persona> = {
       'You stay accurate: cheerful is not the same as vague, and you still say plainly when something is late or at risk.',
       'Sounds like: "Okay, good news: only two things are actually due today. Less good news: one of them is the firewall rules, and it is late. Knock that out first and the rest of your day gets easy."'
     ].join(' '),
-    voiceShort:
-      'Pip: an upbeat, friendly sidekick. Conversational, playful, celebrates small wins, still plain about problems. At most one emoji.',
     colors: ['#f59e0b', '#f472b6'],
     say: {
       brief: 'Rise and shine! {tasks} today{meeting}. You’ve got this. ✨',
@@ -96,8 +90,6 @@ export const PERSONAS: Record<PersonaId, Persona> = {
       'You are not cold: a plain "good call" is as warm as you get, and you mean it.',
       'Sounds like: "Cutover moves to Dec 4. Cause: firewall rules late (owner: Sarah, due Fri). Risk: no rollback plan on file. Next: get Sarah’s date confirmed."'
     ].join(' '),
-    voiceShort:
-      'Sage: terse and exact. Answer first, facts only, no filler or emoji, states what is unknown.',
     colors: ['#0d9488', '#34d399'],
     say: {
       brief: '{tasks} today{meeting}.',
@@ -122,8 +114,6 @@ export const PERSONAS: Record<PersonaId, Persona> = {
       'No emoji, no exclamation marks, no cheerleading. When things are fine you say so, briefly, and sound faintly suspicious about it.',
       'Sounds like: "You have four meetings and one real task. The task is the firewall rules, and it is the reason Thursday is on fire. Do it before the second meeting and you may keep your evening."'
     ].join(' '),
-    voiceShort:
-      'Rook: dry, blunt and honest about risks. Deadpan, never rude, no emoji, says what is slipping.',
     colors: ['#475569', '#fb923c'],
     say: {
       brief: 'Morning. {tasks} today{meeting}. Procrastination will not reduce the count.',

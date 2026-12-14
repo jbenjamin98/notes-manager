@@ -101,25 +101,12 @@ export const SettingsSchema = z.object({
   llm: z
     .object({
       enabled: z.boolean().default(true),
-      /** Optional model-name overrides (free-tier model names change). */
+      /** Optional OpenRouter model overrides per tier (extract = background, chat = Co-Pilot). */
       models: z.record(z.string(), z.record(z.string(), z.string())).default({}),
-      /** How much AI to use: light (fewest tokens), normal, or heavy (most thorough). */
-      mode: z.enum(['light', 'normal', 'heavy']).default('normal'),
-      /** Most tokens the app may spend per day (0 = no limit). */
-      dailyTokenBudget: z.number().int().min(0).max(5_000_000).default(60_000),
-      /** Providers switched off by the user (their keys stay saved). */
-      disabled: z.array(z.string()).default([]),
-      /** Provider preference order; providers not listed follow in the default order. */
-      order: z.array(z.string()).default([])
+      /** Most tokens the app may spend per day (0 = no limit, the default). */
+      dailyTokenBudget: z.number().int().min(0).max(50_000_000).default(0)
     })
-    .default({
-      enabled: true,
-      models: {},
-      mode: 'normal',
-      dailyTokenBudget: 60_000,
-      disabled: [],
-      order: []
-    })
+    .default({ enabled: true, models: {}, dailyTokenBudget: 0 })
 })
 export type Settings = z.infer<typeof SettingsSchema>
 
@@ -552,19 +539,18 @@ const ChatMessage = z.object({
 })
 export type ChatMessage = z.infer<typeof ChatMessage>
 
-export const ProviderIdSchema = z.enum(['gemini', 'groq', 'openai', 'anthropic', 'openrouter'])
+export const ProviderIdSchema = z.enum(['openrouter'])
 export type ProviderIdName = z.infer<typeof ProviderIdSchema>
 
 const LlmProviderStatus = z.object({
   id: ProviderIdSchema,
   label: z.string(),
   blurb: z.string(),
-  keyUrl: z.string(),
-  /** Billed to the user's own account. */
-  paid: z.boolean(),
+  /** Where to manage the connected key and credit. */
+  manageUrl: z.string(),
+  /** Signed in (a key from the OpenRouter sign-in is stored). */
   hasKey: z.boolean(),
-  enabled: z.boolean(),
-  state: z.enum(['ready', 'cooldown', 'auth-failed', 'no-key', 'disabled']),
+  state: z.enum(['ready', 'cooldown', 'auth-failed', 'no-key']),
   until: z.number().nullable(),
   lastError: z.string().nullable(),
   models: z.object({ extract: z.string(), chat: z.string() }),
@@ -1378,9 +1364,14 @@ export const contract = {
   },
   'assistant:clear': { input: z.void(), output: z.null() },
   'llm:status': { input: z.void(), output: LlmStatus },
-  'llm:set-key': {
-    input: z.object({ provider: ProviderIdSchema, key: z.string().max(300) }),
-    output: LlmStatus
+  /** Sign in to OpenRouter in the browser (resolves when the key is saved). */
+  'llm:connect': { input: z.void(), output: LlmStatus },
+  'llm:cancel-connect': { input: z.void(), output: z.null() },
+  'llm:disconnect': { input: z.void(), output: LlmStatus },
+  /** OpenRouter's model list, for the model pickers. */
+  'llm:models': {
+    input: z.void(),
+    output: z.array(z.object({ id: z.string(), name: z.string() }))
   },
   'capture:hide': { input: z.void(), output: z.null() },
   /** The capture window grows with the text (height in CSS pixels, clamped in main). */
@@ -1411,16 +1402,13 @@ export const contract = {
   },
   'llm:configure': {
     input: z.object({
-      provider: ProviderIdSchema,
-      enabled: z.boolean().optional(),
-      move: z.enum(['up', 'down']).optional(),
       /** Empty string clears an override. */
-      models: z.object({ extract: z.string().max(120), chat: z.string().max(120) }).optional()
+      models: z.object({ extract: z.string().max(120), chat: z.string().max(120) })
     }),
     output: LlmStatus
   },
   'llm:test': {
-    input: z.object({ provider: ProviderIdSchema.optional() }),
+    input: z.void(),
     output: z.object({ ok: z.boolean(), message: z.string() })
   }
 } as const satisfies Record<InvokeChannel, { input: z.ZodType; output: z.ZodType }>

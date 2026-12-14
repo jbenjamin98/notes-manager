@@ -27,7 +27,7 @@ import {
   type Candidate,
   type MailAwait
 } from './proactive'
-import { fitContext, profileFor, type AiProfile } from '../../shared/aiProfile'
+import { AI_PROFILE, fitContext, type AiProfile } from '../../shared/aiProfile'
 import { personaFor } from '../../shared/personas'
 import {
   BriefOut,
@@ -176,15 +176,15 @@ export class Assistant {
     return wallClock(this.deps.now?.() ?? new Date(), this.deps.zone?.())
   }
 
-  /** Who is speaking: the persona's character sheet (a two-sentence version in Quick mode). */
+  /** Who is speaking: the persona's character sheet . */
   private tone(): string {
     const p = personaFor(this.deps.getSettings().assistant?.persona)
     return `
-Write any text meant for the user (replies, summaries, headlines, notes to them) in this voice, while keeping every fact exact: ${this.profile().mode === 'light' ? p.voiceShort : p.voice}`
+Write any text meant for the user (replies, summaries, headlines, notes to them) in this voice, while keeping every fact exact: ${p.voice}`
   }
 
   private profile(): AiProfile {
-    return profileFor(this.deps.getSettings().llm.mode)
+    return AI_PROFILE
   }
 
   private ctx(): ResolveCtx {
@@ -477,7 +477,7 @@ Write any text meant for the user (replies, summaries, headlines, notes to them)
       {
         question,
         history: this.recentTurns(prof.historyTurns, question),
-        voice: prof.mode === 'light' ? persona.voiceShort : persona.voice,
+        voice: persona.voice,
         today,
         me: settings.meAliases,
         digest: this.digest(tasks, today),
@@ -486,7 +486,7 @@ Write any text meant for the user (replies, summaries, headlines, notes to them)
         tier: prof.askTier,
         maxOut: prof.maxOut,
         repair: prof.repair,
-        length: ANSWER_LENGTH[prof.mode] ?? ANSWER_LENGTH.normal,
+        length: ANSWER_LENGTH,
         followups: prof.followups
       },
       (label) => this.deps.onProgress?.(label)
@@ -686,7 +686,7 @@ Write any text meant for the user (replies, summaries, headlines, notes to them)
       const res = await this.deps.llm.generateJson({
         tier: prof.askTier,
         feature: 'ask',
-        system: askSystemPrompt(prof.followups, prof.mode) + this.tone(),
+        system: askSystemPrompt(prof.followups) + this.tone(),
         user:
           (history ? 'Earlier in this chat:\n' + history + '\n\n' : '') +
           'Today is ' +
@@ -699,11 +699,7 @@ Write any text meant for the user (replies, summaries, headlines, notes to them)
         maxOut: prof.maxOut,
         repair: prof.repair,
         cacheKey:
-          sources.map((x) => x.chunkId ?? x.kind + x.text.length).join(',') +
-          '|' +
-          prof.mode +
-          '|' +
-          history.length
+          sources.map((x) => x.chunkId ?? x.kind + x.text.length).join(',') + '|' + history.length
       })
       const cited = res.data.cited.filter((n) => n >= 1 && n <= sources.length)
       const used = (cited.length ? cited : sources.map((x) => x.n)).map((n) => sources[n - 1])
@@ -922,7 +918,7 @@ Write any text meant for the user (replies, summaries, headlines, notes to them)
         schema: SCHEMA[a.kind],
         maxOut: prof.maxOut,
         repair: prof.repair,
-        cacheKey: 'action:' + a.kind + ':' + prof.mode,
+        cacheKey: 'action:' + a.kind,
         cacheTtlMs: 6 * 3600_000
       })
       return [user, put('assistant', ...this.fromModel(a, res.data, weekFacts))]

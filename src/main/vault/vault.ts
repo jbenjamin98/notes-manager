@@ -866,7 +866,8 @@ export class Vault {
     await this.serial(row.p, async () => {
       await patchFile(this.abs(row.p), (c) => {
         let out: string | null = c
-        if (patch.priority !== undefined) out = setTaskField(out, taskId, 'priority', patch.priority)
+        if (patch.priority !== undefined)
+          out = setTaskField(out, taskId, 'priority', patch.priority)
         if (out && patch.stage)
           out = setTaskField(out, taskId, 'stage', patch.stage === 'doing' ? 'doing' : null)
         return out

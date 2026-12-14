@@ -38,6 +38,7 @@ import { routerConfig } from './llm/config'
 import { createSecretStore } from './services/secrets'
 import { AutoTagger } from './assistant/autotag'
 import { PROVIDERS } from './llm/providers'
+import { OpenRouterOAuth } from './llm/openrouterOAuth'
 import { Assistant } from './assistant/assistant'
 import { personaFor } from '../shared/personas'
 import { parseHm } from './nudges/rules'
@@ -284,6 +285,8 @@ if (!app.requestSingleInstanceLock()) {
       encrypt: (p) => safeStorage.encryptString(p),
       decrypt: (b) => safeStorage.decryptString(b)
     })
+    // Earlier versions kept a key per AI provider; only the OpenRouter sign-in is used now.
+    for (const old of ['gemini', 'groq', 'openai', 'anthropic']) secrets.delete('llm.' + old)
     // Set once the insight pipeline exists (it needs the AI router, which is created later).
     const hooks: { meeting?: (m: MeetingRead) => Promise<unknown> } = {}
     const google = new GoogleConnector({
@@ -404,6 +407,10 @@ if (!app.requestSingleInstanceLock()) {
       onChange: () => mainWindow?.webContents.send('llm:changed', null)
     })
     llmRef = llm
+    const openrouter = new OpenRouterOAuth({
+      saveKey: (k) => secrets.set('llm.openrouter', k),
+      openExternal: (u) => void shell.openExternal(u)
+    })
     const tagger = new AutoTagger({
       db,
       llm,
@@ -414,7 +421,7 @@ if (!app.requestSingleInstanceLock()) {
       settings: () => getSettings(),
       // Keep five calls a minute free for the Co-Pilot.
       headroom: () => {
-        const p = llm.status().providers.find((x) => x.hasKey && x.enabled && x.state === 'ready')
+        const p = llm.status().providers.find((x) => x.hasKey && x.state === 'ready')
         return !!p && p.usage.lastMinute < Math.max(2, PROVIDERS[p.id].rpm - 5)
       }
     })
@@ -479,6 +486,7 @@ if (!app.requestSingleInstanceLock()) {
       engine,
       assistant,
       llm,
+      openrouter,
       secrets,
       bridge,
       hub,

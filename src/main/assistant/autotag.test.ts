@@ -43,7 +43,7 @@ async function setup(
         calls.push(req as JsonRequest<unknown>)
         return {
           data: req.schema.parse(llm(req as JsonRequest<unknown>)),
-          provider: 'gemini',
+          provider: 'openrouter',
           model: 'fake',
           cached: false
         }

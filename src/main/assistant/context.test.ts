@@ -97,7 +97,7 @@ describe('assistant context: every source, not just note keywords', () => {
   })
 
   it('the prompt asks for a direct, cited, complete answer (not "keep it short")', () => {
-    const p = askSystemPrompt(true, 'normal')
+    const p = askSystemPrompt(true)
     expect(p).toMatch(/Lead with the direct answer/)
     expect(p).toMatch(/name the gap/)
     expect(p).toMatch(/followups/)
